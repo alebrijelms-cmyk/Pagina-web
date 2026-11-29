@@ -945,7 +945,6 @@ def _sync_ord_preview():
 def ir_a_seccion(destino):
     ss["sb_seccion_desplegable"] = destino
     ss["seccion_activa"] = destino
-    st.rerun()
 
 
 def construir_matriz_elegibilidad(ds):
@@ -1260,8 +1259,14 @@ if vista == "1 · Introducción del proyecto":
 
     st.write("")
     _, col_next_1 = st.columns([3.2, 1.8])
-    if col_next_1.button("Continuar a 2 · Carga de Datos →", type="primary", use_container_width=True, key="nav_1_to_2"):
-        ir_a_seccion("2 · Carga de Datos")
+    col_next_1.button(
+        "Continuar a 2 · Carga de Datos →",
+        type="primary",
+        use_container_width=True,
+        key="nav_1_to_2",
+        on_click=ir_a_seccion,
+        args=("2 · Carga de Datos",),
+    )
 
 # ───────────────────────────── 2 · Carga de Datos ─────────────────────────────
 elif vista == "2 · Carga de Datos":
@@ -1374,8 +1379,14 @@ elif vista == "2 · Carga de Datos":
                 f"en **{ds['t_carga']:,} nanosegundos**."
             )
         with col_next_2:
-            if st.button("Continuar a 3 · Ordenación →", type="primary", use_container_width=True, key="nav_2_to_3"):
-                ir_a_seccion("3 · Ordenación")
+            st.button(
+                "Continuar a 3 · Ordenación →",
+                type="primary",
+                use_container_width=True,
+                key="nav_2_to_3",
+                on_click=ir_a_seccion,
+                args=("3 · Ordenación",),
+            )
 
         st.divider()
         total_regs = len(ds["filas"])
@@ -1405,8 +1416,13 @@ elif vista == "3 · Ordenación":
     if ds is None:
         st.warning("No hay ninguna base de datos cargada en memoria RAM. Ve a la sección **«2 · Carga de Datos»** y "
                    "sube un archivo local (`.txt` o `.csv`) o carga la muestra incluida para ejecutar la ordenación.")
-        if st.button("Ir a 2 · Carga de Datos →", type="primary", key="nav_3_to_2"):
-            ir_a_seccion("2 · Carga de Datos")
+        st.button(
+            "Ir a 2 · Carga de Datos →",
+            type="primary",
+            key="nav_3_to_2",
+            on_click=ir_a_seccion,
+            args=("2 · Carga de Datos",),
+        )
     else:
         st.write(f"Al pulsar el botón se sortea el campo clave (1 a {len(ds['claves'])}) y el método de ordenamiento "
                  f"que le corresponde sobre los **{len(ds['filas']):,}** registros cargados en RAM.")
@@ -1472,10 +1488,22 @@ elif vista == "3 · Ordenación":
 
             st.write("")
             nav_o1, nav_o2, _ = st.columns([1.6, 1.5, 1.9])
-            if nav_o1.button("Continuar a 4 · Búsqueda →", type="primary", use_container_width=True, key="nav_3_to_4"):
-                ir_a_seccion("4 · Búsqueda")
-            if nav_o2.button("Ver 5 · Reportes →", type="secondary", use_container_width=True, key="nav_3_to_5"):
-                ir_a_seccion("5 · Reportes")
+            nav_o1.button(
+                "Continuar a 4 · Búsqueda →",
+                type="primary",
+                use_container_width=True,
+                key="nav_3_to_4",
+                on_click=ir_a_seccion,
+                args=("4 · Búsqueda",),
+            )
+            nav_o2.button(
+                "Ver 5 · Reportes →",
+                type="secondary",
+                use_container_width=True,
+                key="nav_3_to_5",
+                on_click=ir_a_seccion,
+                args=("5 · Reportes",),
+            )
 
 # ───────────────────────────── 4 · Búsqueda ─────────────────────────────
 elif vista == "4 · Búsqueda":
@@ -1483,8 +1511,13 @@ elif vista == "4 · Búsqueda":
     if ds is None:
         st.warning("No hay ninguna base de datos cargada en memoria RAM. Ve a la sección **«2 · Carga de Datos»** y "
                    "sube un archivo local (`.txt` o `.csv`) o carga la muestra incluida para ejecutar la búsqueda.")
-        if st.button("Ir a 2 · Carga de Datos →", type="primary", key="nav_4_to_2"):
-            ir_a_seccion("2 · Carga de Datos")
+        st.button(
+            "Ir a 2 · Carga de Datos →",
+            type="primary",
+            key="nav_4_to_2",
+            on_click=ir_a_seccion,
+            args=("2 · Carga de Datos",),
+        )
     else:
         st.write("El tipo de búsqueda (lineal o binaria) se sortea de forma independiente a la ordenación.")
         if st.button("Sortear tipo de búsqueda", type="primary", key="btn_busq"):
@@ -1498,8 +1531,13 @@ elif vista == "4 · Búsqueda":
             if tipo == "Binaria" and "orden" not in ss:
                 st.warning("La búsqueda binaria requiere un campo clave ordenado. Ejecuta primero la ordenación en la "
                            "sección «3 · Ordenación» y regresa aquí.")
-                if st.button("Ir a 3 · Ordenación →", type="primary", key="nav_4_to_3"):
-                    ir_a_seccion("3 · Ordenación")
+                st.button(
+                    "Ir a 3 · Ordenación →",
+                    type="primary",
+                    key="nav_4_to_3",
+                    on_click=ir_a_seccion,
+                    args=("3 · Ordenación",),
+                )
             else:
                 n_b, n_e = ss.get("n_busq", 0), ss.get("n_ejec", 0)
                 if tipo == "Binaria":
@@ -1593,8 +1631,14 @@ elif vista == "4 · Búsqueda":
 
                     st.write("")
                     _, col_nav_5 = st.columns([3.4, 1.6])
-                    if col_nav_5.button("Ver 5 · Reportes →", type="secondary", use_container_width=True, key="nav_4_to_5"):
-                        ir_a_seccion("5 · Reportes")
+                    col_nav_5.button(
+                        "Ver 5 · Reportes →",
+                        type="secondary",
+                        use_container_width=True,
+                        key="nav_4_to_5",
+                        on_click=ir_a_seccion,
+                        args=("5 · Reportes",),
+                    )
 
 # ───────────────────────────── 5 · Reportes ─────────────────────────────
 elif vista == "5 · Reportes":
