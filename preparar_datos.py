@@ -1,5 +1,5 @@
 """
-Proyecto 5 - Preparación de datos (REPDA -> Excel de 15,000 registros x 10 campos)
+Proyecto 5 - Preparación de datos (REPDA -> Excel de 30,000 registros x 10 campos)
 
 Entrada : ReporteRepda.csv (REPDA/CONAGUA, ~540,000 títulos, 14 columnas)
 Salida  : Pozos_Riego_15000.xlsx  (hojas: Datos, Registro_Ejecucion, Mapeo_Campos)
@@ -18,8 +18,8 @@ from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
 CSV = sys.argv[1] if len(sys.argv) > 1 else "ReporteRepda.csv"
-SALIDA = sys.argv[2] if len(sys.argv) > 2 else "Pozos_Riego_15000.xlsx"
-N = 15_000
+SALIDA = sys.argv[2] if len(sys.argv) > 2 else "Pozos_Riego_30000.xlsx"
+N = 30_000
 SEMILLA = 2026
 
 # Clave de 3 letras que aparece dentro del número de título -> entidad federativa
@@ -110,7 +110,7 @@ def main():
     df = df.drop_duplicates("id_titulo_concesion")
     print(f"Candidatos válidos (únicos): {len(df):,}")
 
-    # 4) Muestra reproducible de 15,000
+    # 4) Muestra reproducible de 30,000
     rng = np.random.default_rng(SEMILLA)
     df = df.sample(N, random_state=SEMILLA).reset_index(drop=True)
 
