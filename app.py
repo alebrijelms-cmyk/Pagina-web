@@ -52,47 +52,93 @@ h1, h2, h3, .inst-titulo, .seccion {
     font-family: 'Montserrat', sans-serif !important;
 }
 footer {visibility: hidden;}
-.block-container {padding-top: 1.5rem; max-width: 1280px;}
+
+/* Barra superior nativa de Streamlit (evita que corte el encabezado) */
+header[data-testid="stHeader"] {
+    background-color: rgba(255, 255, 255, 0.94) !important;
+    backdrop-filter: blur(6px);
+    border-bottom: 1px solid #EAE4DA;
+}
+
+/* Contenedor principal con margen superior seguro */
+.block-container,
+div[data-testid="stAppViewBlockContainer"] {
+    padding-top: 4.1rem !important;
+    padding-bottom: 2.5rem !important;
+    max-width: 1280px;
+}
 
 /* Barra lateral */
 section[data-testid="stSidebar"] {
     background-color: #F7F5F2;
     border-right: 2px solid #E2DCD2;
 }
+section[data-testid="stSidebar"] > div:first-child {
+    padding-top: 3.3rem !important;
+}
+.sidebar-status {
+    background-color: #FFFFFF;
+    border: 1px solid #E2DCD2;
+    border-left: 3.5px solid #A57F2C;
+    border-radius: 5px;
+    padding: 0.65rem 0.8rem;
+    font-size: 0.82rem;
+    color: #444444;
+    line-height: 1.55;
+}
 
-/* Franja superior institucional */
+/* Franja superior institucional (ancho completo) */
 .top-strip {
-    background-color: #611232;
+    background: linear-gradient(90deg, #611232 0%, #4E0D28 100%);
     color: #FFFFFF;
-    padding: 0.55rem 1.4rem;
+    padding: 0.65rem 1.4rem;
     font-family: 'Montserrat', sans-serif;
-    font-size: 0.85rem;
+    font-size: 0.84rem;
     font-weight: 600;
     letter-spacing: 0.4px;
     border-bottom: 3px solid #A57F2C;
-    border-radius: 4px 4px 0 0;
+    border-radius: 6px 6px 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.top-strip-left {
     display: flex;
     align-items: center;
     gap: 10px;
 }
+.top-strip-tag {
+    background-color: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(243, 229, 171, 0.35);
+    color: #F3E5AB;
+    padding: 0.18rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 500;
+    letter-spacing: 0.2px;
+}
 
-/* Encabezado principal */
+/* Encabezado principal conectado de borde a borde */
 .banner {
-    background-color: #F8F8F8;
-    border: 1px solid #E0E0E0;
+    background: linear-gradient(135deg, #FAF9F7 0%, #F3EFEA 100%);
+    border: 1px solid #DFD8CE;
     border-top: none;
-    padding: 1.2rem 1.6rem;
-    border-radius: 0 0 4px 4px;
-    margin-bottom: 1rem;
+    padding: 1.15rem 1.6rem;
+    border-radius: 0 0 6px 6px;
+    margin-bottom: 0.65rem;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: 1.2rem;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
 }
 .banner h1 {
     color: #222222 !important;
-    font-size: 1.65rem !important;
+    font-size: 1.62rem !important;
     font-weight: 700 !important;
+    line-height: 1.25 !important;
     margin: 0 !important;
     padding: 0 !important;
 }
@@ -100,20 +146,53 @@ section[data-testid="stSidebar"] {
     width: 56px;
     height: 4px;
     background-color: #A57F2C;
-    margin: 0.5rem 0 0.55rem 0;
+    margin: 0.5rem 0 0.5rem 0;
+    border-radius: 2px;
 }
 .banner p {
     color: #545454 !important;
     margin: 0 !important;
-    font-size: 0.94rem;
+    font-size: 0.93rem;
+}
+
+/* Barra de estado y contexto debajo del banner */
+.status-bar {
+    background-color: #FAF8F5;
+    border: 1px solid #E2DCD2;
+    border-left: 4px solid #1E5B4F;
+    border-radius: 5px;
+    padding: 0.48rem 0.95rem;
+    font-size: 0.85rem;
+    color: #444444;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* Botón del menú de usuario (popover) */
+div[data-testid="stPopover"] > button {
+    background-color: #FAF8F5 !important;
+    border: 1.5px solid #611232 !important;
+    color: #611232 !important;
+    border-radius: 5px !important;
+    font-family: 'Montserrat', sans-serif !important;
+    font-weight: 600 !important;
+    min-height: 2.45rem !important;
+}
+div[data-testid="stPopover"] > button:hover {
+    background-color: #FDF2F5 !important;
+    border-color: #9B2247 !important;
+    color: #9B2247 !important;
 }
 
 /* Encabezado y pie de página de acceso */
 .login-header {
-    background-color: #611232;
+    background: linear-gradient(90deg, #611232 0%, #4E0D28 100%);
     border-bottom: 4px solid #A57F2C;
     padding: 1.35rem 1.8rem;
-    border-radius: 4px;
+    border-radius: 6px;
     text-align: center;
     margin-bottom: 1.5rem;
 }
@@ -135,7 +214,7 @@ section[data-testid="stSidebar"] {
     border-top: 4px solid #A57F2C;
     text-align: center;
     padding: 1rem 1.2rem;
-    border-radius: 4px;
+    border-radius: 6px;
     margin-top: 2.2rem;
     font-size: 0.86rem;
 }
@@ -145,13 +224,21 @@ section[data-testid="stSidebar"] {
     color: #222222;
     font-size: 1.28rem;
     font-weight: 700;
-    margin: 0.4rem 0 0.2rem 0;
+    margin: 0.35rem 0 0.2rem 0;
 }
 .seccion-linea {
     width: 44px;
     height: 3.5px;
     background-color: #A57F2C;
     margin-bottom: 1rem;
+    border-radius: 2px;
+}
+
+/* Zona de carga de archivos */
+section[data-testid="stFileUploaderDropzone"] {
+    background-color: #FCFBF9 !important;
+    border: 1.5px dashed #A57F2C !important;
+    border-radius: 6px !important;
 }
 
 /* Ficha de metadatos del archivo */
@@ -159,7 +246,7 @@ section[data-testid="stSidebar"] {
     background-color: #FAF8F5;
     border: 1px solid #E2DCD2;
     border-left: 4px solid #611232;
-    border-radius: 4px;
+    border-radius: 5px;
     padding: 0.85rem 1.1rem;
     margin: 0.65rem 0 0.85rem 0;
     font-size: 0.93rem;
@@ -171,7 +258,7 @@ div[data-testid="stMetric"] {
     background-color: #FAFAFA;
     border: 1px solid #DCDCDC;
     border-left: 4px solid #611232;
-    border-radius: 4px;
+    border-radius: 5px;
     padding: 0.65rem 0.95rem;
 }
 
@@ -181,7 +268,7 @@ div[data-testid="stFormSubmitButton"] > button[kind="primary"] {
     background-color: #611232 !important;
     border: 1px solid #611232 !important;
     color: #FFFFFF !important;
-    border-radius: 4px !important;
+    border-radius: 5px !important;
     font-family: 'Montserrat', sans-serif !important;
     font-weight: 600 !important;
 }
@@ -195,13 +282,23 @@ div[data-testid="stFormSubmitButton"] > button[kind="secondary"] {
     background-color: #FFFFFF !important;
     border: 1.5px solid #611232 !important;
     color: #611232 !important;
-    border-radius: 4px !important;
+    border-radius: 5px !important;
     font-family: 'Montserrat', sans-serif !important;
     font-weight: 600 !important;
 }
 div.stButton > button[kind="secondary"]:hover,
 div[data-testid="stFormSubmitButton"] > button[kind="secondary"]:hover {
     background-color: #FDF2F5 !important;
+}
+
+@media (max-width: 768px) {
+    .banner {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    .banner h1 {
+        font-size: 1.35rem !important;
+    }
 }
 </style>
 """, unsafe_allow_html=True)
@@ -852,11 +949,12 @@ ds = ss.get("dataset")
 
 with st.sidebar:
     st.markdown(
-        f'<div style="background:#611232; color:#FFFFFF; padding:0.75rem 0.9rem; border-radius:4px; '
-        f'border-bottom:3px solid #A57F2C; margin-bottom:0.9rem; display:flex; align-items:center; gap:8px;">'
+        f'<div style="background:linear-gradient(90deg, #611232 0%, #4E0D28 100%); color:#FFFFFF; '
+        f'padding:0.8rem 0.95rem; border-radius:6px; border-bottom:3px solid #A57F2C; '
+        f'margin-bottom:0.95rem; display:flex; align-items:center; gap:9px;">'
         f'{SVG_EMBLEMA_MINI}'
-        f'<div><div style="font-family:Montserrat,sans-serif; font-weight:700; font-size:0.9rem;">PROYECTO 5</div>'
-        f'<div style="font-size:0.75rem; color:#F3E5AB;">Menú de secciones</div></div></div>',
+        f'<div><div style="font-family:Montserrat,sans-serif; font-weight:700; font-size:0.92rem;">PROYECTO 5</div>'
+        f'<div style="font-size:0.76rem; color:#F3E5AB;">Menú de secciones</div></div></div>',
         unsafe_allow_html=True,
     )
     vista = st.selectbox(
@@ -867,32 +965,51 @@ with st.sidebar:
         on_change=_sync_seccion,
     )
     st.divider()
-    st.caption(f"Usuario activo: **{nombre_usuario}**")
-    if ds is not None:
-        st.caption(f"Archivo activo: **{ds['nombre']}** ({len(ds['filas']):,} registros)")
-    else:
-        st.caption("Archivo activo: **Ninguno** (sube un archivo en 2 · Carga de Datos)")
+    estado_arch_sb = f"{ds['nombre']} ({len(ds['filas']):,} reg.)" if ds is not None else "Ninguno (subir en 2 · Carga de Datos)"
+    st.markdown(
+        f'<div class="sidebar-status">'
+        f'<div><strong>Usuario activo:</strong> {nombre_usuario}</div>'
+        f'<div style="margin-top:0.25rem;"><strong>Archivo en RAM:</strong> {estado_arch_sb}</div>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
 
-# ───────────── Encabezado y Menú de Usuario ─────────────
+# ───────────── Encabezado Institucional Unificado y Menú de Usuario ─────────────
 st.markdown(
-    f'<div class="top-strip">{SVG_EMBLEMA_MINI}<span>MÉTODOS DE ORDENAMIENTO Y BÚSQUEDA · PROYECTO 5</span></div>',
+    f'<div class="top-strip">'
+    f'<div class="top-strip-left">{SVG_EMBLEMA_MINI}'
+    f'<span>MÉTODOS DE ORDENAMIENTO Y BÚSQUEDA · PROYECTO 5</span></div>'
+    f'<span class="top-strip-tag">Gestión hídrica · Memoria RAM</span>'
+    f'</div>'
+    f'<div class="banner">'
+    f'<div>'
+    f'<h1>Distribución y monitoreo de pozos de riego agrícola</h1>'
+    f'<div class="pleca-dorada"></div>'
+    f'<p>Análisis comparativo de algoritmos de ordenamiento y búsqueda en memoria RAM</p>'
+    f'</div>'
+    f'<div>{SVG_BANNER_DER}</div>'
+    f'</div>',
     unsafe_allow_html=True,
 )
 
-col_banner, col_user = st.columns([4.6, 1.4], vertical_alignment="center")
-with col_banner:
+col_status, col_user = st.columns([4.6, 1.4], vertical_alignment="center")
+with col_status:
+    info_ds_barra = (
+        f"<strong>Base en RAM:</strong> {ds['nombre']} ({len(ds['filas']):,} registros)"
+        if ds is not None
+        else "<strong>Base en RAM:</strong> Sin archivo cargado"
+    )
     st.markdown(
-        f'<div class="banner" style="margin-bottom:0;">'
-        f'<div>'
-        f'<h1>Distribución y monitoreo de pozos de riego agrícola</h1>'
-        f'<div class="pleca-dorada"></div>'
-        f'<p>Análisis comparativo en memoria RAM · Sector primario: gestión del agua</p>'
-        f'</div>'
-        f'<div>{SVG_BANNER_DER}</div>'
-        f'</div>', unsafe_allow_html=True)
+        f'<div class="status-bar">'
+        f'<span><strong>Sección:</strong> {vista}</span>'
+        f'<span>{info_ds_barra}</span>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
 
 with col_user:
-    menu_contenedor = st.popover(f"👤 {nombre_usuario}", use_container_width=True)         if hasattr(st, "popover") else st.expander(f"👤 {nombre_usuario}")
+    menu_contenedor = st.popover(f"👤 {nombre_usuario}", use_container_width=True) \
+        if hasattr(st, "popover") else st.expander(f"👤 {nombre_usuario}")
     with menu_contenedor:
         opcion_menu = st.radio(
             "Menú de usuario",
