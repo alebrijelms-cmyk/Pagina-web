@@ -2,6 +2,7 @@
 Proyecto 5 - Interfaz web (Streamlit). Reutiliza las funciones de proyecto_pozos.py.
 Ejecutar local:  streamlit run app.py
 """
+import csv
 import hashlib
 import io
 import json
@@ -14,9 +15,8 @@ from collections import Counter
 import pandas as pd
 import streamlit as st
 
-import proyecto_pozos as pp  # mismas funciones: cargar, algoritmos, búsquedas, constantes
+import proyecto_pozos as pp  # mismas funciones: algoritmos, búsquedas, constantes
 
-ARCHIVO_DEFECTO = "Pozos_Riego_30000.xlsx" if os.path.exists("Pozos_Riego_30000.xlsx") else "Pozos_Riego_15000.xlsx"
 CONTADOR = "contador_web.json"                    # Método Alfa general (ordenación)
 CONTADOR_BUSQUEDA = "contador_busqueda_web.json"  # Frecuencia general (búsqueda)
 PERFILES = "perfiles_web.json"                    # Perfiles de usuario y sus conteos individuales
@@ -153,6 +153,18 @@ section[data-testid="stSidebar"] {
     margin-bottom: 1rem;
 }
 
+/* Ficha de metadatos del archivo */
+.meta-box {
+    background-color: #FAF8F5;
+    border: 1px solid #E2DCD2;
+    border-left: 4px solid #611232;
+    border-radius: 4px;
+    padding: 0.85rem 1.1rem;
+    margin: 0.65rem 0 0.85rem 0;
+    font-size: 0.93rem;
+    line-height: 1.65;
+}
+
 /* Tarjetas de métricas */
 div[data-testid="stMetric"] {
     background-color: #FAFAFA;
@@ -261,7 +273,7 @@ SVG_POZOS_DATOS = (
     '<rect x="234" y="94" width="50" height="7" rx="2" fill="#D9D9D9"/>'
     '</svg>'
     '<div style="font-size:0.82rem; color:#555555; margin-top:0.2rem;">'
-    '<strong>Monitoreo hídrico y estructura en RAM:</strong> Base de 30,000 concesiones y archivos locales'
+    '<strong>Monitoreo hídrico y estructura en RAM:</strong> Carga dinámica desde archivo local (.txt / .csv)'
     '</div></div>'
 )
 
@@ -401,53 +413,70 @@ def formatear_tamano(num_bytes):
     return f"{num_bytes / (1024 * 1024):.2f} MB ({num_bytes:,} bytes)"
 
 
-@st.cache_resource
-def datos_predeterminados():
-    t0 = time.perf_counter_ns()
-    filas = pp.cargar(ARCHIVO_DEFECTO)
-    t_ns = time.perf_counter_ns() - t0
-    tam = os.path.getsize(ARCHIVO_DEFECTO) if os.path.exists(ARCHIVO_DEFECTO) else 0
-    return filas, t_ns, tam
+def formatear_tamano_corto(num_bytes):
+    if num_bytes < 1024:
+        return f"{num_bytes:,} B"
+    if num_bytes < 1024 * 1024:
+        return f"{num_bytes / 1024:.2f} KB"
+    return f"{num_bytes / (1024 * 1024):.2f} MB"
 
 
 def parsear_archivo_local(uploaded_file):
-    """Carga un archivo local (.txt o .csv) detectando codificación y separador automáticamente."""
+    """Carga un archivo local (.txt o .csv) detectando codificación, encabezado y separador."""
     t0 = time.perf_counter_ns()
     nombre = uploaded_file.name
     raw = uploaded_file.getvalue()
     tam = len(raw)
     ext = os.path.splitext(nombre)[1].lower()
-    tipo_origen = "Archivo local cargado (.CSV)" if ext == ".csv" else "Archivo local cargado (.TXT)"
+    etiqueta_tipo = "Archivo local (.CSV)" if ext == ".csv" else "Archivo local (.TXT)"
 
     try:
         texto = raw.decode("utf-8-sig")
+        codif = "UTF-8"
     except UnicodeDecodeError:
         texto = raw.decode("latin-1", errors="replace")
+        codif = "Latin-1"
 
     lineas_no_vacias = [ln for ln in texto.splitlines() if ln.strip()]
     if not lineas_no_vacias:
         raise ValueError("El archivo seleccionado está vacío.")
 
-    muestra = "\n".join(lineas_no_vacias[:10])
-    # Detectar delimitador más probable
-    candidatos_sep = ["\t", ";", "|", ","]
+    muestra = "\n".join(lineas_no_vacias[:15])
     sep = None
-    for s in candidatos_sep:
-        if s in muestra:
-            sep = s
-            break
+    desc_sep = "espacios"
+    try:
+        dialecto = csv.Sniffer().sniff(muestra, delimiters=",;\t|")
+        sep = dialecto.delimiter
+        nombres_sep = {",": "coma (,)", ";": "punto y coma (;)", "\t": "tabulador", "|": "barra (|)"}
+        desc_sep = nombres_sep.get(sep, repr(sep))
+    except csv.Error:
+        for candidato, nom_s in [("\t", "tabulador"), (";", "punto y coma (;)"), ("|", "barra (|)"), (",", "coma (,)")]:
+            if candidato in muestra:
+                sep = candidato
+                desc_sep = nom_s
+                break
 
     if sep is not None:
         df = pd.read_csv(io.StringIO(texto), sep=sep)
     else:
-        # Archivo .txt de una sola columna o separado por múltiples espacios
         df = pd.read_csv(io.StringIO(texto), sep=r"\s+", engine="python")
 
     df = df.dropna(how="all")
     if df.empty:
         raise ValueError("No se encontraron registros válidos en el archivo.")
 
+    # Si la primera fila leída como cabecera son puros números, releer sin encabezado
+    cols_num = pd.to_numeric(pd.Series([str(c).strip() for c in df.columns]), errors="coerce")
+    if cols_num.notna().all():
+        if sep is not None:
+            df = pd.read_csv(io.StringIO(texto), sep=sep, header=None)
+        else:
+            df = pd.read_csv(io.StringIO(texto), sep=r"\s+", engine="python", header=None)
+        df = df.dropna(how="all")
+        df.columns = [f"Columna_{i + 1}" for i in range(df.shape[1])]
+
     campos = [str(c).strip() for c in df.columns]
+    origen_completo = f"{etiqueta_tipo} · Separador: {desc_sep} · Codificación: {codif}"
 
     # Si coincide exactamente con las 10 columnas del proyecto, conserva esquema y reglas originales
     if campos == pp.CAMPOS:
@@ -472,7 +501,7 @@ def parsear_archivo_local(uploaded_file):
             aplicables=APLICABLES_DEFECTO,
             nombre=nombre,
             tamano=tam,
-            origen=tipo_origen,
+            origen=origen_completo,
             t_carga=t_ns,
             es_estandar=True,
         )
@@ -500,7 +529,6 @@ def parsear_archivo_local(uploaded_file):
             for r_idx, v in enumerate(vals):
                 filas[r_idx].append(v)
 
-    # Seleccionar hasta 3 campos clave para el sorteo de ordenación
     candidatos = [x[0] for x in claves_num] + [c for c in campos if c not in [x[0] for x in claves_num]]
     seleccion = candidatos[:3]
     claves = {i + 1: c for i, c in enumerate(seleccion)}
@@ -532,33 +560,10 @@ def parsear_archivo_local(uploaded_file):
         aplicables=aplicables,
         nombre=nombre,
         tamano=tam,
-        origen=tipo_origen,
+        origen=origen_completo,
         t_carga=t_ns,
         es_estandar=False,
     )
-
-
-def dataset_predeterminado_dict():
-    filas0, t0, tam0 = datos_predeterminados()
-    return dict(
-        filas=filas0,
-        campos=pp.CAMPOS,
-        claves=pp.CLAVES,
-        metodos=pp.METODOS,
-        campos_texto=pp.CAMPOS_TEXTO,
-        aplicables=APLICABLES_DEFECTO,
-        nombre=ARCHIVO_DEFECTO,
-        tamano=tam0,
-        origen="Base de datos predeterminada (Excel · REPDA / CONAGUA)",
-        t_carga=t0,
-        es_estandar=True,
-    )
-
-
-def obtener_dataset_activo():
-    if "dataset" not in st.session_state:
-        st.session_state.dataset = dataset_predeterminado_dict()
-    return st.session_state.dataset
 
 
 def convertir_valor_dinamico(texto, campo, campos_texto, filas, idx):
@@ -616,10 +621,11 @@ def limpiar_estado_sesion():
         "comparacion", "dataset", "ultimo_upload",
         "sb_seccion_desplegable", "menu_usuario_opcion",
         "num_preview_datos", "num_preview_menu", "num_ord_preview",
-        "preset_preview_datos", "campo_cmp", "uploader_datos_local",
+        "campo_cmp", "uploader_datos_local",
     ]
     for clave in claves_borrar:
         st.session_state.pop(clave, None)
+    st.session_state["dataset"] = None
     st.session_state["seccion_activa"] = SECCIONES[0]
     st.session_state["n_preview"] = 30
     st.session_state["n_ord_preview"] = 30
@@ -759,6 +765,7 @@ def mostrar_alfa(titulo, conteo, etiqueta_col="Método", color_barra="#611232"):
 
 ss = st.session_state
 ss.setdefault("autenticado", False)
+ss.setdefault("dataset", None)
 ss.setdefault("n_preview", 30)
 ss.setdefault("n_ord_preview", 30)
 ss.setdefault("seccion_activa", SECCIONES[0])
@@ -766,13 +773,6 @@ ss.setdefault("seccion_activa", SECCIONES[0])
 
 def _sync_preview_datos():
     ss.n_preview = int(ss.num_preview_datos)
-
-
-def _sync_preset_datos():
-    val = ss.preset_preview_datos
-    if isinstance(val, int):
-        ss.n_preview = val
-        ss.num_preview_datos = val
 
 
 def _sync_preview_menu():
@@ -847,7 +847,7 @@ if not ss.autenticado:
 # ───────────── Menú Lateral Desplegable (Secciones) ─────────────
 activo = perfiles_global().get(ss.get("perfil"))
 nombre_usuario = activo["nombre"] if activo else (ss.get("usuario_nombre") or "Invitado")
-ds = obtener_dataset_activo()
+ds = ss.get("dataset")
 
 with st.sidebar:
     st.markdown(
@@ -867,7 +867,10 @@ with st.sidebar:
     )
     st.divider()
     st.caption(f"Usuario activo: **{nombre_usuario}**")
-    st.caption(f"Archivo activo: **{ds['nombre']}** ({len(ds['filas']):,} registros)")
+    if ds is not None:
+        st.caption(f"Archivo activo: **{ds['nombre']}** ({len(ds['filas']):,} registros)")
+    else:
+        st.caption("Archivo activo: **Ninguno** (sube un archivo en 1 · Datos)")
 
 # ───────────── Encabezado y Menú de Usuario ─────────────
 st.markdown(
@@ -924,12 +927,15 @@ with col_user:
                         st.error(msg)
 
         elif opcion_menu == "Configuración":
-            st.number_input(
-                "Registros en vista previa (inicio/fin)",
-                min_value=1, max_value=max(1, len(ds["filas"])),
-                value=min(ss.n_preview, max(1, len(ds["filas"]))), step=5,
-                key="num_preview_menu", on_change=_sync_preview_menu
-            )
+            if ds is not None:
+                st.number_input(
+                    "Registros en vista previa (inicio/fin)",
+                    min_value=1, max_value=max(1, len(ds["filas"])),
+                    value=min(ss.n_preview, max(1, len(ds["filas"]))), step=5,
+                    key="num_preview_menu", on_change=_sync_preview_menu
+                )
+            else:
+                st.caption("Carga un archivo local en «1 · Datos» para ajustar la vista previa.")
             if activo:
                 nueva_clave = st.text_input("Nueva clave (vacío para quitar)", type="password",
                                             max_chars=40, key="cfg_nueva_clave")
@@ -943,7 +949,7 @@ with col_user:
         elif opcion_menu == "? Ayuda":
             st.markdown(
                 "**Guía rápida:**\n"
-                "- **1 · Datos:** Carga la base de 30,000 títulos o un archivo local `.txt`/`.csv` en RAM.\n"
+                "- **1 · Datos:** Selecciona y carga tu archivo local `.txt` o `.csv` en RAM.\n"
                 "- **2 · Ordenación:** Sortea campo clave (1–3) y algoritmo.\n"
                 "- **3 · Búsqueda:** Sortea búsqueda Lineal o Binaria (requiere ordenación previa).\n"
                 "- **5 · Método Alfa:** Consulta los algoritmos más seleccionados de ordenación y búsqueda."
@@ -963,12 +969,12 @@ if vista == "1 · Datos":
         col_intro_txt, col_intro_img = st.columns([1.45, 1], vertical_alignment="center")
         with col_intro_txt:
             st.markdown(
-                "Esta aplicación carga **30,000 títulos de concesión** de pozos destinados al riego agrícola en "
-                "memoria RAM, además de permitir cargar archivos locales en formato **`.txt` o `.csv`**. "
-                "Permite **ordenarlos** con un método elegido al azar según el campo clave sorteado y realizar "
-                "una **búsqueda** (lineal o binaria) también sorteada, midiendo todo en nanosegundos.\n\n"
-                "La ordenación y la búsqueda se sortean por separado, y solo se ejecutan cuando el usuario lo "
-                "solicita, registrando comparaciones, movimientos y el algoritmo dominante (**Método Alfa**)."
+                "Esta aplicación permite seleccionar y cargar un archivo local de datos en formato **`.txt` o "
+                "`.csv`** directamente en **memoria RAM**, mostrando su nombre, tamaño, origen y tiempo de carga "
+                "en nanosegundos.\n\n"
+                "A partir de los registros cargados, permite **ordenarlos** con un método elegido al azar según el "
+                "campo clave sorteado y realizar una **búsqueda** (lineal o binaria) también sorteada, midiendo "
+                "comparaciones, movimientos y el algoritmo dominante (**Método Alfa**)."
             )
         with col_intro_img:
             st.markdown(SVG_POZOS_DATOS, unsafe_allow_html=True)
@@ -976,24 +982,22 @@ if vista == "1 · Datos":
     # ── Selector de archivo local (.txt / .csv) y metadatos de carga
     with st.container(border=True):
         st.subheader("Carga de archivo local y metadatos")
-        col_up, col_rest = st.columns([3.4, 1.4], vertical_alignment="bottom")
-        with col_up:
-            archivo_subido = st.file_uploader(
-                "Seleccionar y cargar el archivo local de datos (.txt / .csv)",
-                type=["txt", "csv"],
-                key="uploader_datos_local",
-                help="Selecciona un archivo .txt o .csv desde tu equipo para cargarlo en memoria RAM.",
-            )
-        with col_rest:
-            if st.button("Cargar base de 30,000 (Excel)", use_container_width=True, key="btn_restaurar_excel"):
-                st.session_state.dataset = dataset_predeterminado_dict()
-                st.session_state.pop("ultimo_upload", None)
-                st.session_state.pop("orden", None)
-                st.session_state.resultado = None
-                st.session_state.pop("comparacion", None)
-                st.rerun()
+        archivo_subido = st.file_uploader(
+            "Seleccionar y cargar el archivo local de datos (.txt / .csv)",
+            type=["txt", "csv"],
+            key="uploader_datos_local",
+            help="Selecciona un archivo .txt o .csv desde tu equipo para cargarlo en memoria RAM.",
+        )
 
-        if archivo_subido is not None and ss.get("ultimo_upload") != (archivo_subido.name, archivo_subido.size):
+        # Si el usuario quita el archivo del uploader, limpiar la base cargada
+        if archivo_subido is None and ss.get("dataset") is not None:
+            ss.dataset = None
+            ss.pop("ultimo_upload", None)
+            ss.pop("orden", None)
+            ss.resultado = None
+            ss.pop("comparacion", None)
+            ds = None
+        elif archivo_subido is not None and ss.get("ultimo_upload") != (archivo_subido.name, archivo_subido.size):
             try:
                 ss.dataset = parsear_archivo_local(archivo_subido)
                 ss.ultimo_upload = (archivo_subido.name, archivo_subido.size)
@@ -1005,305 +1009,319 @@ if vista == "1 · Datos":
             except Exception as exc:
                 st.error(f"No se pudo procesar el archivo seleccionado: {exc}")
 
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Nombre del archivo", ds["nombre"])
-        m2.metric("Tamaño", formatear_tamano(ds["tamano"]))
-        m3.metric("Registros en RAM", f"{len(ds['filas']):,}")
-        m4.metric("Tiempo de carga (ns)", f"{ds['t_carga']:,}")
-
-        c_orig, c_remedir = st.columns([3.4, 1.4], vertical_alignment="center")
-        c_orig.markdown(
-            f"**Origen:** {ds['origen']} &nbsp;|&nbsp; "
-            f"**Columnas detectadas:** {len(ds['campos'])}"
-        )
-        if c_remedir.button("Medir la carga de nuevo", key="btn_carga", use_container_width=True):
-            if ds["es_estandar"] and ds["nombre"] == ARCHIVO_DEFECTO:
-                t0 = time.perf_counter_ns()
-                pp.cargar(ARCHIVO_DEFECTO)
-                ds["t_carga"] = time.perf_counter_ns() - t0
-                st.rerun()
-            elif archivo_subido is not None:
-                ss.dataset = parsear_archivo_local(archivo_subido)
-                st.rerun()
-
-    with st.expander("Origen de los datos: qué campos son reales y cuáles simulados"):
-        if ds["es_estandar"]:
+        if ds is None:
+            st.info("No hay ninguna base de datos cargada. Selecciona y sube un archivo local (`.txt` o `.csv`) "
+                    "para visualizar sus datos y habilitar la ordenación y búsqueda.")
             st.markdown(
-                "Los registros provienen del reporte público del REPDA (aprovechamientos de uso **agrícola** con "
-                "extracción de **aguas subterráneas**). Ese reporte **no publica** municipio, profundidad, estatus ni "
-                "caudal del pozo, por lo que esos cuatro campos se **simularon** para completar la estructura de 10 "
-                "campos pedida en el proyecto."
+                '<div class="meta-box">'
+                '<strong>Nombre del archivo:</strong> Sin archivo seleccionado<br>'
+                '<strong>Tamaño:</strong> —<br>'
+                '<strong>Origen:</strong> Pendiente de carga por el usuario'
+                '</div>',
+                unsafe_allow_html=True,
             )
-            st.dataframe(pd.DataFrame([
-                ("id_titulo_concesion", "Real", "Folio numérico del número de título"),
-                ("volumen_extraido_m3", "Real", "Volumen de extracción anual, redondeado"),
-                ("fecha_concesion", "Real", "Fecha de registro del título (AAAAMMDD)"),
-                ("nombre_titular", "Real", "Titular del título"),
-                ("estado", "Real", "Entidad federativa tomada de la clave del título"),
-                ("uso_principal", "Real", "Uso agrícola"),
-                ("municipio", "Simulado", "Municipio agrícola del estado, al azar"),
-                ("profundidad_pozo_m", "Simulado", "Valor aleatorio entre 15 y 450 m"),
-                ("estatus_pozo", "Simulado", "Activo, Mantenimiento, Suspendido o Clausurado"),
-                ("caudal_litros_segundo", "Simulado", "Estimado a partir del volumen anual (12 h/día de bombeo)"),
-            ], columns=["Campo", "Origen", "Detalle"]), hide_index=True, use_container_width=True)
         else:
-            roles_inv = {v: f"Campo Clave {k}" for k, v in ds["claves"].items()}
-            filas_esq = [
-                (c, roles_inv.get(c, "Informativo"), "Texto" if c in ds["campos_texto"] else "Numérico",
-                 ds["origen"])
-                for c in ds["campos"]
-            ]
-            st.dataframe(pd.DataFrame(filas_esq, columns=["Campo", "Rol asignado", "Tipo", "Origen"]),
-                         hide_index=True, use_container_width=True)
+            st.markdown(
+                f'<div class="meta-box">'
+                f'<strong>Nombre del archivo:</strong> {ds["nombre"]}<br>'
+                f'<strong>Tamaño:</strong> {formatear_tamano(ds["tamano"])}<br>'
+                f'<strong>Origen:</strong> {ds["origen"]}'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
 
-    st.success(
-        f"Se cargaron **{len(ds['filas']):,}** registros en memoria RAM desde **{ds['nombre']}** "
-        f"en **{ds['t_carga']:,} nanosegundos**."
-    )
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Registros en RAM", f"{len(ds['filas']):,}")
+            m2.metric("Columnas detectadas", f"{len(ds['campos'])}")
+            m3.metric("Tamaño", formatear_tamano_corto(ds["tamano"]))
+            m4.metric("Tiempo de carga (ns)", f"{ds['t_carga']:,}")
 
-    st.divider()
-    # ── Control selector de cantidad de registros a visualizar
-    total_regs = len(ds["filas"])
-    n_actual = min(max(1, ss.n_preview), max(1, total_regs))
-    ss.n_preview = n_actual
+            if archivo_subido is not None:
+                _, col_remedir = st.columns([3.4, 1.4])
+                if col_remedir.button("Medir la carga de nuevo", key="btn_carga", use_container_width=True):
+                    ss.dataset = parsear_archivo_local(archivo_subido)
+                    st.rerun()
 
-    col_sel1, col_sel2, _ = st.columns([1.4, 1.4, 2.0], vertical_alignment="bottom")
-    with col_sel1:
-        opciones_rapidas = [x for x in [10, 30, 50, 100, 250, 500] if x <= total_regs]
-        if n_actual not in opciones_rapidas:
-            opciones_rapidas = sorted(opciones_rapidas + [n_actual])
-        st.selectbox(
-            "Selección rápida de cantidad",
-            opciones_rapidas,
-            index=opciones_rapidas.index(n_actual),
-            key="preset_preview_datos",
-            on_change=_sync_preset_datos,
+    if ds is not None:
+        with st.expander("Origen y estructura de los campos del archivo cargado"):
+            if ds["es_estandar"]:
+                st.markdown(
+                    "El archivo cargado corresponde al esquema del proyecto **REPDA / CONAGUA** (aprovechamientos "
+                    "de uso **agrícola** con extracción de **aguas subterráneas**). Los campos de ubicación y "
+                    "operación hidráulica que el reporte público no incluye fueron generados para completar los "
+                    "10 campos."
+                )
+                st.dataframe(pd.DataFrame([
+                    ("id_titulo_concesion", "Real", "Folio numérico del número de título"),
+                    ("volumen_extraido_m3", "Real", "Volumen de extracción anual, redondeado"),
+                    ("fecha_concesion", "Real", "Fecha de registro del título (AAAAMMDD)"),
+                    ("nombre_titular", "Real", "Titular del título"),
+                    ("estado", "Real", "Entidad federativa tomada de la clave del título"),
+                    ("uso_principal", "Real", "Uso agrícola"),
+                    ("municipio", "Simulado", "Municipio agrícola del estado, al azar"),
+                    ("profundidad_pozo_m", "Simulado", "Valor aleatorio entre 15 y 450 m"),
+                    ("estatus_pozo", "Simulado", "Activo, Mantenimiento, Suspendido o Clausurado"),
+                    ("caudal_litros_segundo", "Simulado", "Estimado a partir del volumen anual (12 h/día de bombeo)"),
+                ], columns=["Campo", "Origen", "Detalle"]), hide_index=True, use_container_width=True)
+            else:
+                roles_inv = {v: f"Campo Clave {k}" for k, v in ds["claves"].items()}
+                filas_esq = [
+                    (c, roles_inv.get(c, "Informativo"), "Texto" if c in ds["campos_texto"] else "Numérico",
+                     ds["origen"])
+                    for c in ds["campos"]
+                ]
+                st.dataframe(pd.DataFrame(filas_esq, columns=["Campo", "Rol asignado", "Tipo", "Origen"]),
+                             hide_index=True, use_container_width=True)
+
+        st.success(
+            f"Se cargaron **{len(ds['filas']):,}** registros en memoria RAM desde **{ds['nombre']}** "
+            f"en **{ds['t_carga']:,} nanosegundos**."
         )
-    with col_sel2:
-        st.number_input(
-            f"Cantidad exacta a visualizar (1 a {total_regs:,})",
-            min_value=1, max_value=max(1, total_regs), value=n_actual, step=5,
-            key="num_preview_datos", on_change=_sync_preview_datos,
-        )
 
-    n_prev = min(ss.n_preview, total_regs)
-    c1, c2 = st.columns(2)
-    with c1:
-        st.subheader(f"Primeros {n_prev:,} registros")
-        st.dataframe(a_df(ds["filas"][:n_prev], ds["campos"]), use_container_width=True, hide_index=True)
-    with c2:
-        st.subheader(f"Últimos {n_prev:,} registros")
-        st.dataframe(a_df(ds["filas"][-n_prev:], ds["campos"]), use_container_width=True, hide_index=True)
+        st.divider()
+        # ── Control selector único de cantidad exacta de registros a visualizar
+        total_regs = len(ds["filas"])
+        n_actual = min(max(1, ss.n_preview), max(1, total_regs))
+        ss.n_preview = n_actual
+
+        col_cant, _ = st.columns([1.6, 2.4])
+        with col_cant:
+            st.number_input(
+                f"Cantidad exacta a visualizar (1 a {total_regs:,})",
+                min_value=1, max_value=max(1, total_regs), value=n_actual, step=5,
+                key="num_preview_datos", on_change=_sync_preview_datos,
+            )
+
+        n_prev = min(ss.n_preview, total_regs)
+        c1, c2 = st.columns(2)
+        with c1:
+            st.subheader(f"Primeros {n_prev:,} registros")
+            st.dataframe(a_df(ds["filas"][:n_prev], ds["campos"]), use_container_width=True, hide_index=True)
+        with c2:
+            st.subheader(f"Últimos {n_prev:,} registros")
+            st.dataframe(a_df(ds["filas"][-n_prev:], ds["campos"]), use_container_width=True, hide_index=True)
 
 # ───────────────────────────── 2 · Ordenación ─────────────────────────────
 elif vista == "2 · Ordenación":
     seccion("Disparador aleatorio de ordenación", SVG_ORDENACION)
-    st.write(f"Al pulsar el botón se sortea el campo clave (1 a {len(ds['claves'])}) y el método de ordenamiento "
-             f"que le corresponde sobre los **{len(ds['filas']):,}** registros cargados en RAM.")
-    etiqueta = "Repetir ordenación aleatoria" if "orden" in ss else "Ejecutar ordenación aleatoria"
-    if st.button(etiqueta, type="primary", key="btn_orden"):
-        with st.spinner(f"Sorteando campo y método, y ordenando {len(ds['filas']):,} registros…"):
-            ejecutar_sorteo(ds)
-
-    if "orden" not in ss:
-        st.info("Aún no se ha ejecutado ninguna ordenación.")
+    if ds is None:
+        st.warning("No hay ninguna base de datos cargada en memoria RAM. Ve a la sección **«1 · Datos»** y sube "
+                   "un archivo local (`.txt` o `.csv`) para ejecutar la ordenación.")
     else:
-        o = ss.orden
-        st.info(f"Campo clave sorteado: **{o['k']}** ({o['campo']}) · Método sorteado: **{o['metodo']}**")
-        st.success(
-            f"Se ordenaron {len(o['datos']):,} registros por el campo **{o['campo']}** usando el método "
-            f"**{o['metodo']}** en **{o['t']:,}** nanosegundos. Comparaciones: **{o['c']:,}**, "
-            f"Intercambios/Movimientos: **{o['m']:,}**"
-        )
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Tiempo (ns)", f"{o['t']:,}")
-        m2.metric("Comparaciones", f"{o['c']:,}")
-        m3.metric("Intercambios / Movimientos", f"{o['m']:,}")
+        st.write(f"Al pulsar el botón se sortea el campo clave (1 a {len(ds['claves'])}) y el método de ordenamiento "
+                 f"que le corresponde sobre los **{len(ds['filas']):,}** registros cargados en RAM.")
+        etiqueta = "Repetir ordenación aleatoria" if "orden" in ss else "Ejecutar ordenación aleatoria"
+        if st.button(etiqueta, type="primary", key="btn_orden"):
+            with st.spinner(f"Sorteando campo y método, y ordenando {len(ds['filas']):,} registros…"):
+                ejecutar_sorteo(ds)
 
-        inf = INFO[o["metodo"]]
-        with st.container(border=True):
-            st.markdown(f"**Interpretación del resultado · {o['metodo']}** — {inf['tipo']}")
-            st.markdown(f"- **Idea:** {inf['idea']}")
-            st.markdown(f"- **Complejidad:** mejor {inf['mejor']} · promedio {inf['prom']} · peor {inf['peor']} · "
-                        f"espacio {inf['espacio']} · estable: {inf['estable']}")
-            st.markdown(f"- **En esta ejecución:** {o['t'] / len(o['datos']):,.0f} ns por registro; "
-                        f"{o['c'] / len(o['datos']):,.1f} comparaciones y {o['m'] / len(o['datos']):,.1f} "
-                        f"movimientos por registro.")
-            st.markdown(f"- **Nota:** {inf['nota']}")
-
-        col_cant_ord, _ = st.columns([1.4, 2.6])
-        with col_cant_ord:
-            st.number_input(
-                "Cantidad de registros ordenados a visualizar",
-                min_value=1, max_value=len(o["datos"]),
-                value=min(ss.n_ord_preview, len(o["datos"])), step=5,
-                key="num_ord_preview", on_change=_sync_ord_preview
+        if "orden" not in ss:
+            st.info("Aún no se ha ejecutado ninguna ordenación.")
+        else:
+            o = ss.orden
+            st.info(f"Campo clave sorteado: **{o['k']}** ({o['campo']}) · Método sorteado: **{o['metodo']}**")
+            st.success(
+                f"Se ordenaron {len(o['datos']):,} registros por el campo **{o['campo']}** usando el método "
+                f"**{o['metodo']}** en **{o['t']:,}** nanosegundos. Comparaciones: **{o['c']:,}**, "
+                f"Intercambios/Movimientos: **{o['m']:,}**"
             )
-        n_op = min(ss.n_ord_preview, len(o["datos"]))
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Tiempo (ns)", f"{o['t']:,}")
+            m2.metric("Comparaciones", f"{o['c']:,}")
+            m3.metric("Intercambios / Movimientos", f"{o['m']:,}")
 
-        f1, f2 = st.columns(2)
-        f1.markdown(f"**Primeros {n_op:,} ordenados**")
-        f1.dataframe(a_df(o["datos"][:n_op], o["campos"]), hide_index=True, use_container_width=True)
-        f2.markdown(f"**Últimos {n_op:,} ordenados**")
-        f2.dataframe(a_df(o["datos"][-n_op:], o["campos"]), hide_index=True, use_container_width=True)
+            inf = INFO[o["metodo"]]
+            with st.container(border=True):
+                st.markdown(f"**Interpretación del resultado · {o['metodo']}** — {inf['tipo']}")
+                st.markdown(f"- **Idea:** {inf['idea']}")
+                st.markdown(f"- **Complejidad:** mejor {inf['mejor']} · promedio {inf['prom']} · peor {inf['peor']} · "
+                            f"espacio {inf['espacio']} · estable: {inf['estable']}")
+                st.markdown(f"- **En esta ejecución:** {o['t'] / len(o['datos']):,.0f} ns por registro; "
+                            f"{o['c'] / len(o['datos']):,.1f} comparaciones y {o['m'] / len(o['datos']):,.1f} "
+                            f"movimientos por registro.")
+                st.markdown(f"- **Nota:** {inf['nota']}")
 
-        st.divider()
-        seccion("Registro de ejecuciones")
-        reg = pd.DataFrame(ss.registro)
-        st.dataframe(reg, hide_index=True, use_container_width=True)
-        st.download_button("Descargar registro (CSV)", reg.to_csv(index=False).encode("utf-8-sig"),
-                           "registro_ejecuciones.csv", "text/csv")
+            col_cant_ord, _ = st.columns([1.4, 2.6])
+            with col_cant_ord:
+                st.number_input(
+                    "Cantidad de registros ordenados a visualizar",
+                    min_value=1, max_value=len(o["datos"]),
+                    value=min(ss.n_ord_preview, len(o["datos"])), step=5,
+                    key="num_ord_preview", on_change=_sync_ord_preview
+                )
+            n_op = min(ss.n_ord_preview, len(o["datos"]))
 
-        st.subheader("Resumen por método (esta sesión)")
-        est = pd.DataFrame(ss.stats)
-        resumen = est.groupby("Método").agg(
-            Veces=("t", "size"), **{"Tiempo promedio (ns)": ("t", "mean"), "Tiempo mínimo (ns)": ("t", "min"),
-                                    "Tiempo máximo (ns)": ("t", "max"), "Comparaciones (prom.)": ("c", "mean"),
-                                    "Movimientos (prom.)": ("m", "mean")}).round(0).astype(int).reset_index()
-        st.dataframe(resumen, hide_index=True, use_container_width=True)
-        st.caption("Cada método se ejecuta sobre el campo que le tocó en el sorteo, así que estos tiempos no son "
-                   "directamente comparables entre métodos. Para una comparación justa usa la sección 4.")
+            f1, f2 = st.columns(2)
+            f1.markdown(f"**Primeros {n_op:,} ordenados**")
+            f1.dataframe(a_df(o["datos"][:n_op], o["campos"]), hide_index=True, use_container_width=True)
+            f2.markdown(f"**Últimos {n_op:,} ordenados**")
+            f2.dataframe(a_df(o["datos"][-n_op:], o["campos"]), hide_index=True, use_container_width=True)
+
+            st.divider()
+            seccion("Registro de ejecuciones")
+            reg = pd.DataFrame(ss.registro)
+            st.dataframe(reg, hide_index=True, use_container_width=True)
+            st.download_button("Descargar registro (CSV)", reg.to_csv(index=False).encode("utf-8-sig"),
+                               "registro_ejecuciones.csv", "text/csv")
+
+            st.subheader("Resumen por método (esta sesión)")
+            est = pd.DataFrame(ss.stats)
+            resumen = est.groupby("Método").agg(
+                Veces=("t", "size"), **{"Tiempo promedio (ns)": ("t", "mean"), "Tiempo mínimo (ns)": ("t", "min"),
+                                        "Tiempo máximo (ns)": ("t", "max"), "Comparaciones (prom.)": ("c", "mean"),
+                                        "Movimientos (prom.)": ("m", "mean")}).round(0).astype(int).reset_index()
+            st.dataframe(resumen, hide_index=True, use_container_width=True)
+            st.caption("Cada método se ejecuta sobre el campo que le tocó en el sorteo, así que estos tiempos no son "
+                       "directamente comparables entre métodos. Para una comparación justa usa la sección 4.")
 
 # ───────────────────────────── 3 · Búsqueda ─────────────────────────────
 elif vista == "3 · Búsqueda":
     seccion("Disparador aleatorio de búsqueda", SVG_BUSQUEDA)
-    st.write("El tipo de búsqueda (lineal o binaria) se sortea de forma independiente a la ordenación.")
-    if st.button("Sortear tipo de búsqueda", type="primary", key="btn_busq"):
-        sortear_busqueda()
-
-    tipo = ss.get("tipo_busqueda")
-    if tipo is None:
-        st.info("Aún no se ha sorteado el tipo de búsqueda.")
+    if ds is None:
+        st.warning("No hay ninguna base de datos cargada en memoria RAM. Ve a la sección **«1 · Datos»** y sube "
+                   "un archivo local (`.txt` o `.csv`) para ejecutar la búsqueda.")
     else:
-        st.info(f"Tipo de búsqueda sorteada: **{tipo}**")
-        if tipo == "Binaria" and "orden" not in ss:
-            st.warning("La búsqueda binaria requiere un campo clave ordenado. Ejecuta primero la ordenación en la "
-                       "sección «2 · Ordenación» y regresa aquí.")
+        st.write("El tipo de búsqueda (lineal o binaria) se sortea de forma independiente a la ordenación.")
+        if st.button("Sortear tipo de búsqueda", type="primary", key="btn_busq"):
+            sortear_busqueda()
+
+        tipo = ss.get("tipo_busqueda")
+        if tipo is None:
+            st.info("Aún no se ha sorteado el tipo de búsqueda.")
         else:
-            n_b, n_e = ss.get("n_busq", 0), ss.get("n_ejec", 0)
-            if tipo == "Binaria":
-                o = ss.orden
-                campo_b, base, idx_b, campos_act = o["campo"], o["datos"], o["idx"], o["campos"]
-                st.write(f"Se usará el campo clave de la última ordenación: **{campo_b}** (método {o['metodo']}).")
+            st.info(f"Tipo de búsqueda sorteada: **{tipo}**")
+            if tipo == "Binaria" and "orden" not in ss:
+                st.warning("La búsqueda binaria requiere un campo clave ordenado. Ejecuta primero la ordenación en la "
+                           "sección «2 · Ordenación» y regresa aquí.")
             else:
-                campos_act = ds["campos"]
-                campo_b = st.selectbox("Campo donde buscar (clave o informativo)", campos_act,
-                                       key=f"campo_busq_{n_b}")
-                base, idx_b = ds["filas"], campos_act.index(campo_b)
-
-            es_texto = campo_b in ds["campos_texto"]
-            ejemplo = str(random.Random(n_b * 1000 + n_e).choice(base)[idx_b])
-            ayuda_txt = AYUDA_TEXTO if es_texto else AYUDA.get(campo_b, "Valor numérico exacto")
-            st.caption("Formato esperado: " + ayuda_txt)
-            with st.form(f"form_busqueda_{n_b}_{n_e}"):
-                valor_txt = st.text_input(f"Dato a buscar en {campo_b}", placeholder=f"ej. {ejemplo}",
-                                          key=f"valor_{n_b}_{n_e}_{campo_b}")
-                enviar = st.form_submit_button("Buscar", type="primary")
-
-            if enviar and valor_txt.strip():
-                limpio = valor_txt.strip()
-                if not es_texto:
-                    limpio = limpio.replace(" ", "")
-                    limpio = limpio.replace(",", ".") if campo_b in ("profundidad_pozo_m", "caudal_litros_segundo") \
-                        else limpio.replace(",", "")
-                try:
-                    valor = convertir_valor_dinamico(limpio, campo_b, ds["campos_texto"], base, idx_b)
-                except ValueError:
-                    st.error("Valor no válido para ese campo. Revisa el formato esperado.")
+                n_b, n_e = ss.get("n_busq", 0), ss.get("n_ejec", 0)
+                if tipo == "Binaria":
+                    o = ss.orden
+                    campo_b, base, idx_b, campos_act = o["campo"], o["datos"], o["idx"], o["campos"]
+                    st.write(f"Se usará el campo clave de la última ordenación: **{campo_b}** (método {o['metodo']}).")
                 else:
-                    if tipo == "Binaria":
-                        fn = pp.busqueda_binaria
-                    elif es_texto:
-                        fn = pp.busqueda_lineal_texto
+                    campos_act = ds["campos"]
+                    campo_b = st.selectbox("Campo donde buscar (clave o informativo)", campos_act,
+                                           key=f"campo_busq_{n_b}")
+                    base, idx_b = ds["filas"], campos_act.index(campo_b)
+
+                es_texto = campo_b in ds["campos_texto"]
+                ejemplo = str(random.Random(n_b * 1000 + n_e).choice(base)[idx_b])
+                ayuda_txt = AYUDA_TEXTO if es_texto else AYUDA.get(campo_b, "Valor numérico exacto")
+                st.caption("Formato esperado: " + ayuda_txt)
+                with st.form(f"form_busqueda_{n_b}_{n_e}"):
+                    valor_txt = st.text_input(f"Dato a buscar en {campo_b}", placeholder=f"ej. {ejemplo}",
+                                              key=f"valor_{n_b}_{n_e}_{campo_b}")
+                    enviar = st.form_submit_button("Buscar", type="primary")
+
+                if enviar and valor_txt.strip():
+                    limpio = valor_txt.strip()
+                    if not es_texto:
+                        limpio = limpio.replace(" ", "")
+                        limpio = limpio.replace(",", ".") if campo_b in ("profundidad_pozo_m", "caudal_litros_segundo") \
+                            else limpio.replace(",", "")
+                    try:
+                        valor = convertir_valor_dinamico(limpio, campo_b, ds["campos_texto"], base, idx_b)
+                    except ValueError:
+                        st.error("Valor no válido para ese campo. Revisa el formato esperado.")
                     else:
-                        fn = pp.busqueda_lineal
-                    t0 = time.perf_counter_ns()
-                    hallados, cts = fn(base, idx_b, valor)
-                    t_b = time.perf_counter_ns() - t0
-                    ss.n_ejec_busq = ss.get("n_ejec_busq", 0) + 1
-                    ss.resultado = dict(tipo=tipo, campo=campo_b, valor=valor, hallados=hallados,
-                                        c=cts.c, t=t_b, texto=es_texto and tipo == "Lineal", campos=campos_act)
-                    ss.setdefault("registro_busqueda", []).append({
-                        "Ejecución #": ss.n_ejec_busq,
-                        "Método de Búsqueda": tipo,
-                        "Campo Buscado": campo_b,
-                        "Dato Buscado": str(valor),
-                        "Coincidencias": len(hallados),
-                        "Comparaciones": cts.c,
-                        "Tiempo de Ejecución (ns)": t_b,
-                    })
-                    ss.setdefault("stats_busqueda", []).append({
-                        "Método": tipo,
-                        "t": t_b,
-                        "c": cts.c,
-                    })
+                        if tipo == "Binaria":
+                            fn = pp.busqueda_binaria
+                        elif es_texto:
+                            fn = pp.busqueda_lineal_texto
+                        else:
+                            fn = pp.busqueda_lineal
+                        t0 = time.perf_counter_ns()
+                        hallados, cts = fn(base, idx_b, valor)
+                        t_b = time.perf_counter_ns() - t0
+                        ss.n_ejec_busq = ss.get("n_ejec_busq", 0) + 1
+                        ss.resultado = dict(tipo=tipo, campo=campo_b, valor=valor, hallados=hallados,
+                                            c=cts.c, t=t_b, texto=es_texto and tipo == "Lineal", campos=campos_act)
+                        ss.setdefault("registro_busqueda", []).append({
+                            "Ejecución #": ss.n_ejec_busq,
+                            "Método de Búsqueda": tipo,
+                            "Campo Buscado": campo_b,
+                            "Dato Buscado": str(valor),
+                            "Coincidencias": len(hallados),
+                            "Comparaciones": cts.c,
+                            "Tiempo de Ejecución (ns)": t_b,
+                        })
+                        ss.setdefault("stats_busqueda", []).append({
+                            "Método": tipo,
+                            "t": t_b,
+                            "c": cts.c,
+                        })
 
-            r = ss.get("resultado")
-            if r:
-                msg = (f"Búsqueda {r['tipo']} en {r['campo']} = {r['valor']}: **{len(r['hallados']):,}** "
-                       f"coincidencia(s), **{r['c']:,}** comparaciones, **{r['t']:,}** nanosegundos.")
-                if r["texto"]:
-                    msg += " (Sin distinguir mayúsculas/acentos; coincidencia parcial.)"
-                (st.success if r["hallados"] else st.warning)(msg)
-                if r["hallados"]:
-                    st.dataframe(a_df(r["hallados"][:50], r["campos"]), hide_index=True, use_container_width=True)
-                    if len(r["hallados"]) > 50:
-                        st.caption(f"Se muestran 50 de {len(r['hallados']):,} coincidencias.")
-                else:
-                    st.caption("Sin resultados: revisa el formato o prueba con un dato que exista "
-                               "(el ejemplo gris del campo existe).")
+                r = ss.get("resultado")
+                if r:
+                    msg = (f"Búsqueda {r['tipo']} en {r['campo']} = {r['valor']}: **{len(r['hallados']):,}** "
+                           f"coincidencia(s), **{r['c']:,}** comparaciones, **{r['t']:,}** nanosegundos.")
+                    if r["texto"]:
+                        msg += " (Sin distinguir mayúsculas/acentos; coincidencia parcial.)"
+                    (st.success if r["hallados"] else st.warning)(msg)
+                    if r["hallados"]:
+                        st.dataframe(a_df(r["hallados"][:50], r["campos"]), hide_index=True, use_container_width=True)
+                        if len(r["hallados"]) > 50:
+                            st.caption(f"Se muestran 50 de {len(r['hallados']):,} coincidencias.")
+                    else:
+                        st.caption("Sin resultados: revisa el formato o prueba con un dato que exista "
+                                   "(el ejemplo gris del campo existe).")
 
-    if ss.get("registro_busqueda"):
-        st.divider()
-        seccion("Registro de ejecuciones")
-        reg_b = pd.DataFrame(ss.registro_busqueda)
-        st.dataframe(reg_b, hide_index=True, use_container_width=True)
-        st.download_button("Descargar registro (CSV)", reg_b.to_csv(index=False).encode("utf-8-sig"),
-                           "registro_busquedas.csv", "text/csv")
+        if ss.get("registro_busqueda"):
+            st.divider()
+            seccion("Registro de ejecuciones")
+            reg_b = pd.DataFrame(ss.registro_busqueda)
+            st.dataframe(reg_b, hide_index=True, use_container_width=True)
+            st.download_button("Descargar registro (CSV)", reg_b.to_csv(index=False).encode("utf-8-sig"),
+                               "registro_busquedas.csv", "text/csv")
 
-        st.subheader("Resumen por método (esta sesión)")
-        est_b = pd.DataFrame(ss.stats_busqueda)
-        resumen_b = est_b.groupby("Método").agg(
-            Veces=("t", "size"),
-            **{
-                "Tiempo promedio (ns)": ("t", "mean"),
-                "Tiempo mínimo (ns)": ("t", "min"),
-                "Tiempo máximo (ns)": ("t", "max"),
-                "Comparaciones (prom.)": ("c", "mean"),
-            },
-        ).round(0).astype(int).reset_index()
-        st.dataframe(resumen_b, hide_index=True, use_container_width=True)
+            st.subheader("Resumen por método (esta sesión)")
+            est_b = pd.DataFrame(ss.stats_busqueda)
+            resumen_b = est_b.groupby("Método").agg(
+                Veces=("t", "size"),
+                **{
+                    "Tiempo promedio (ns)": ("t", "mean"),
+                    "Tiempo mínimo (ns)": ("t", "min"),
+                    "Tiempo máximo (ns)": ("t", "max"),
+                    "Comparaciones (prom.)": ("c", "mean"),
+                },
+            ).round(0).astype(int).reset_index()
+            st.dataframe(resumen_b, hide_index=True, use_container_width=True)
 
 # ───────────────────────────── 4 · Análisis comparativo ─────────────────────────────
 elif vista == "4 · Análisis comparativo":
     seccion("Análisis comparativo (complementario)")
-    st.caption(f"Ejecuta varios métodos sobre el mismo campo de **{ds['nombre']}** ({len(ds['filas']):,} registros) "
-               "para compararlos en igualdad de condiciones. No modifica el registro ni el Método Alfa.")
-    campo_cmp = st.selectbox("Campo a comparar", list(ds["aplicables"]), key="campo_cmp")
-    if st.button("Comparar métodos", type="primary", key="btn_cmp"):
-        idx_c = ds["campos"].index(campo_cmp)
-        filas_cmp = []
-        with st.spinner("Ejecutando métodos…"):
-            for met in ds["aplicables"][campo_cmp]:
-                ctc = pp.Cont()
-                t0 = time.perf_counter_ns()
-                res = pp.ALGORITMOS[met](ds["filas"], idx_c, ctc)
-                tc = time.perf_counter_ns() - t0
-                ok = all(res[i][idx_c] <= res[i + 1][idx_c] for i in range(len(res) - 1))
-                filas_cmp.append({"Método": met, "Tiempo (ns)": tc, "Comparaciones": ctc.c,
-                                  "Movimientos": ctc.m, "Orden correcto": "Sí" if ok else "No"})
-        d = pd.DataFrame(filas_cmp).sort_values("Tiempo (ns)").reset_index(drop=True)
-        d["Veces más lento que el mejor"] = (d["Tiempo (ns)"] / d["Tiempo (ns)"].min()).round(1)
-        ss.comparacion = (campo_cmp, d)
-
-    if ss.get("comparacion"):
-        cc, dcmp = ss.comparacion
-        st.markdown(f"**Resultado sobre `{cc}`** — el más rápido fue **{dcmp.iloc[0]['Método']}**.")
-        st.dataframe(dcmp, hide_index=True, use_container_width=True)
-        st.caption("Los tiempos varían un poco entre corridas por la carga del servidor; repite para confirmar "
-                   "tendencias.")
+    if ds is None:
+        st.warning("No hay ninguna base de datos cargada en memoria RAM. Ve a la sección **«1 · Datos»** y sube "
+                   "un archivo local (`.txt` o `.csv`) para ejecutar la comparación.")
     else:
-        st.info("Aún no se ha ejecutado ninguna comparación.")
+        st.caption(f"Ejecuta varios métodos sobre el mismo campo de **{ds['nombre']}** ({len(ds['filas']):,} registros) "
+                   "para compararlos en igualdad de condiciones. No modifica el registro ni el Método Alfa.")
+        campo_cmp = st.selectbox("Campo a comparar", list(ds["aplicables"]), key="campo_cmp")
+        if st.button("Comparar métodos", type="primary", key="btn_cmp"):
+            idx_c = ds["campos"].index(campo_cmp)
+            filas_cmp = []
+            with st.spinner("Ejecutando métodos…"):
+                for met in ds["aplicables"][campo_cmp]:
+                    ctc = pp.Cont()
+                    t0 = time.perf_counter_ns()
+                    res = pp.ALGORITMOS[met](ds["filas"], idx_c, ctc)
+                    tc = time.perf_counter_ns() - t0
+                    ok = all(res[i][idx_c] <= res[i + 1][idx_c] for i in range(len(res) - 1))
+                    filas_cmp.append({"Método": met, "Tiempo (ns)": tc, "Comparaciones": ctc.c,
+                                      "Movimientos": ctc.m, "Orden correcto": "Sí" if ok else "No"})
+            d = pd.DataFrame(filas_cmp).sort_values("Tiempo (ns)").reset_index(drop=True)
+            d["Veces más lento que el mejor"] = (d["Tiempo (ns)"] / d["Tiempo (ns)"].min()).round(1)
+            ss.comparacion = (campo_cmp, d)
+
+        if ss.get("comparacion"):
+            cc, dcmp = ss.comparacion
+            st.markdown(f"**Resultado sobre `{cc}`** — el más rápido fue **{dcmp.iloc[0]['Método']}**.")
+            st.dataframe(dcmp, hide_index=True, use_container_width=True)
+            st.caption("Los tiempos varían un poco entre corridas por la carga del servidor; repite para confirmar "
+                       "tendencias.")
+        else:
+            st.info("Aún no se ha ejecutado ninguna comparación.")
 
 # ───────────────────────────── 5 · Método Alfa ─────────────────────────────
 elif vista == "5 · Método Alfa":
@@ -1380,7 +1398,7 @@ elif vista == "6 · Bibliografía":
         "[https://www.datos.gob.mx/](https://www.datos.gob.mx/)"
     )
     st.caption("Los campos municipio, profundidad, estatus y caudal del pozo no provienen de estas fuentes: "
-               "fueron simulados (ver «Origen de los datos» en la sección 1).")
+               "fueron simulados (ver «Origen y estructura de los campos» en la sección 1).")
 
     st.subheader("Herramientas de software")
     st.markdown(
