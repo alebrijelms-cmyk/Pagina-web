@@ -15,7 +15,7 @@ from collections import Counter
 
 from openpyxl import load_workbook
 
-ARCHIVO = sys.argv[1] if len(sys.argv) > 1 else "Pozos_Riego_15000.xlsx"
+ARCHIVO = sys.argv[1] if len(sys.argv) > 1 else ("Pozos_Riego_30000.xlsx" if __import__("os").path.exists("Pozos_Riego_30000.xlsx") else "Pozos_Riego_15000.xlsx")
 CONTADOR = "contador_metodos.json"
 CAMPOS = ["id_titulo_concesion", "volumen_extraido_m3", "fecha_concesion", "nombre_titular", "estado",
           "municipio", "profundidad_pozo_m", "estatus_pozo", "caudal_litros_segundo", "uso_principal"]
@@ -265,7 +265,7 @@ def leer(msg):
 def main():
     print("=" * 78)
     print(" PROYECTO 5: DISTRIBUCIÓN Y MONITOREO DE POZOS DE RIEGO AGRÍCOLA Y CONCESIONES")
-    print(" Fuente: REPDA - CONAGUA | 15,000 títulos | Ordenamiento y búsqueda con benchmarking")
+    print(" Fuente: REPDA - CONAGUA | 30,000 títulos | Ordenamiento y búsqueda con benchmarking")
     print("=" * 78)
 
     t0 = time.perf_counter_ns()
