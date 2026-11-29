@@ -9,6 +9,7 @@ import json
 import os
 import random
 import re
+import threading
 import time
 from collections import Counter
 
@@ -485,22 +486,33 @@ AYUDA_TEXTO = "Texto: no distingue mayúsculas ni acentos y acepta coincidencias
 
 
 # ───────────── Utilidades de archivos, datos, contadores globales y perfiles ─────────────
+_JSON_LOCK = threading.Lock()
+
+
 def cargar_json(ruta, defecto):
-    if os.path.exists(ruta):
-        try:
-            with open(ruta, encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
+    with _JSON_LOCK:
+        if os.path.exists(ruta):
+            try:
+                with open(ruta, encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                pass
     return defecto
 
 
 def guardar_json(ruta, obj):
-    try:
-        with open(ruta, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False, indent=2)
-    except OSError:
-        pass  # algunos hospedajes son de solo lectura; los datos siguen en memoria
+    with _JSON_LOCK:
+        tmp_ruta = f"{ruta}.tmp"
+        try:
+            with open(tmp_ruta, "w", encoding="utf-8") as f:
+                json.dump(obj, f, ensure_ascii=False, indent=2)
+            os.replace(tmp_ruta, ruta)
+        except OSError:
+            try:
+                with open(ruta, "w", encoding="utf-8") as f:
+                    json.dump(obj, f, ensure_ascii=False, indent=2)
+            except OSError:
+                pass  # algunos hospedajes son de solo lectura; los datos siguen en memoria
 
 
 def hash_clave(clave):
@@ -523,14 +535,12 @@ def formatear_tamano_corto(num_bytes):
     return f"{num_bytes / (1024 * 1024):.2f} MB"
 
 
-def parsear_archivo_local(uploaded_file):
-    """Carga un archivo local (.txt o .csv) detectando codificación, encabezado y separador."""
+def parsear_bytes_local(nombre, raw, prefijo_origen=None):
+    """Carga un archivo (.txt o .csv) desde bytes detectando codificación, encabezado y separador."""
     t0 = time.perf_counter_ns()
-    nombre = uploaded_file.name
-    raw = uploaded_file.getvalue()
     tam = len(raw)
     ext = os.path.splitext(nombre)[1].lower()
-    etiqueta_tipo = "Archivo local (.CSV)" if ext == ".csv" else "Archivo local (.TXT)"
+    etiqueta_tipo = prefijo_origen or ("Archivo local (.CSV)" if ext == ".csv" else "Archivo local (.TXT)")
 
     try:
         texto = raw.decode("utf-8-sig")
@@ -664,6 +674,53 @@ def parsear_archivo_local(uploaded_file):
     )
 
 
+def parsear_archivo_local(uploaded_file):
+    """Carga un archivo local (.txt o .csv) seleccionado mediante el cargador web."""
+    return parsear_bytes_local(uploaded_file.name, uploaded_file.getvalue())
+
+
+def cargar_muestra_incluida():
+    """Carga la base de muestra incluida en el repositorio (o genera una de respaldo si no está en disco)."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    for candidato in ("Pozos_Riego_30000_local.csv", "Pozos_Riego_30000.csv"):
+        for ruta in (candidato, os.path.join(base_dir, candidato)):
+            if os.path.exists(ruta):
+                with open(ruta, "rb") as f:
+                    raw = f.read()
+                return parsear_bytes_local(
+                    os.path.basename(ruta),
+                    raw,
+                    prefijo_origen="Muestra incluida en repositorio (.CSV)",
+                )
+
+    # Respaldo sintético determinista de 1,000 registros con esquema REPDA si no hay CSV en disco
+    rng = random.Random(2026)
+    estados_mun = [
+        ("Morelos", "Cuernavaca"), ("Jalisco", "Autlán de Navarro"), ("Sinaloa", "Culiacán"),
+        ("Sonora", "Cajeme"), ("Guanajuato", "Irapuato"), ("Chihuahua", "Delicias"),
+    ]
+    estatus_ops = ["Activo", "Activo", "Activo", "Mantenimiento", "Suspendido"]
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(pp.CAMPOS)
+    for idx in range(1, 1001):
+        est, mun = rng.choice(estados_mun)
+        vol = rng.randint(5000, 450000)
+        fecha = rng.randint(1995, 2025) * 10000 + rng.randint(1, 12) * 100 + rng.randint(1, 28)
+        prof = round(rng.uniform(25.0, 420.0), 1)
+        caudal = round(vol / (365 * 12 * 3.6), 1)
+        writer.writerow([
+            100000 + idx, vol, fecha, f"TITULAR AGRICOLA {idx:04d}",
+            est, mun, prof, rng.choice(estatus_ops), caudal, "Agrícola",
+        ])
+    raw_syn = buf.getvalue().encode("utf-8")
+    return parsear_bytes_local(
+        "Pozos_Riego_Muestra_1000.csv",
+        raw_syn,
+        prefijo_origen="Muestra de respaldo en memoria (.CSV)",
+    )
+
+
 def convertir_valor_dinamico(texto, campo, campos_texto, filas, idx):
     if campo in campos_texto:
         return texto.strip()
@@ -716,7 +773,7 @@ def limpiar_estado_sesion():
         "orden", "n_ejec", "registro", "stats",
         "tipo_busqueda", "n_busq", "resultado",
         "n_ejec_busq", "registro_busqueda", "stats_busqueda",
-        "dataset", "ultimo_upload",
+        "dataset", "ultimo_upload", "modo_carga",
         "sb_seccion_desplegable", "menu_usuario_opcion",
         "num_preview_datos", "num_preview_menu", "num_ord_preview",
         "uploader_datos_local",
@@ -724,7 +781,9 @@ def limpiar_estado_sesion():
     for clave in claves_borrar:
         st.session_state.pop(clave, None)
     st.session_state["dataset"] = None
+    st.session_state["modo_carga"] = None
     st.session_state["seccion_activa"] = SECCIONES[0]
+    st.session_state["sb_seccion_desplegable"] = SECCIONES[0]
     st.session_state["n_preview"] = 30
     st.session_state["n_ord_preview"] = 30
 
@@ -864,9 +923,11 @@ def mostrar_alfa(titulo, conteo, etiqueta_col="Método", color_barra="#611232"):
 ss = st.session_state
 ss.setdefault("autenticado", False)
 ss.setdefault("dataset", None)
+ss.setdefault("modo_carga", None)
 ss.setdefault("n_preview", 30)
 ss.setdefault("n_ord_preview", 30)
 ss.setdefault("seccion_activa", SECCIONES[0])
+ss.setdefault("sb_seccion_desplegable", ss["seccion_activa"])
 
 
 def _sync_preview_datos():
@@ -881,8 +942,64 @@ def _sync_ord_preview():
     ss.n_ord_preview = int(ss.num_ord_preview)
 
 
-def _sync_seccion():
-    ss.seccion_activa = ss.sb_seccion_desplegable
+def ir_a_seccion(destino):
+    ss["sb_seccion_desplegable"] = destino
+    ss["seccion_activa"] = destino
+    st.rerun()
+
+
+def construir_matriz_elegibilidad(ds):
+    filas_mat = []
+    for k, campo in ds["claves"].items():
+        idx = ds["campos"].index(campo)
+        mets = ds["metodos"][k]
+        if campo in ds["campos_texto"]:
+            tipo_txt = "Texto"
+        elif ds["filas"] and isinstance(ds["filas"][0][idx], int):
+            tipo_txt = "Entero"
+        else:
+            tipo_txt = "Decimal"
+
+        if "Counting Sort" in mets:
+            criterio = "Entero no negativo acotado (≤ 2,000,000): distribución sin comparaciones"
+        elif "Radix Sort" in mets:
+            criterio = "Entero amplio (> 2,000,000): distribución por dígitos/cubetas y comparación O(n log n)"
+        elif "Bucket Sort" in mets:
+            criterio = "Valor numérico continuo/sesgado: distribución por cubetas logarítmicas"
+        elif tipo_txt == "Texto":
+            criterio = "Campo de texto: ordenamiento por comparación O(n log n)"
+        else:
+            criterio = "Clave numérica/fecha (AAAAMMDD): ordenamiento por comparación O(n log n)"
+
+        filas_mat.append({
+            "Clave": f"Clave {k}",
+            "Campo": campo,
+            "Tipo": tipo_txt,
+            "Algoritmos elegibles": ", ".join(mets),
+            "Criterio técnico": criterio,
+        })
+    return pd.DataFrame(filas_mat)
+
+
+def obtener_muestras_campo(base, idx_b, seed, n=4):
+    if not base:
+        return []
+    rng = random.Random(seed)
+    total = len(base)
+    indices = list(range(total)) if total <= 80 else [rng.randrange(total) for _ in range(80)]
+    if total <= 80:
+        rng.shuffle(indices)
+    vistos = []
+    vistos_norm = set()
+    for i in indices:
+        val = base[i][idx_b]
+        txt = str(val).strip()
+        if txt and txt not in vistos_norm:
+            vistos_norm.add(txt)
+            vistos.append(txt)
+            if len(vistos) >= n:
+                break
+    return vistos
 
 
 # ───────────── Pantalla Principal: Registro de Usuario ─────────────
@@ -960,10 +1077,9 @@ with st.sidebar:
     vista = st.selectbox(
         "Seleccionar sección",
         SECCIONES,
-        index=SECCIONES.index(ss.seccion_activa),
         key="sb_seccion_desplegable",
-        on_change=_sync_seccion,
     )
+    ss.seccion_activa = vista
     st.divider()
     estado_arch_sb = f"{ds['nombre']} ({len(ds['filas']):,} reg.)" if ds is not None else "Ninguno (subir en 2 · Carga de Datos)"
     st.markdown(
@@ -1120,8 +1236,8 @@ if vista == "1 · Introducción del proyecto":
     with c_f3:
         with st.container(border=True):
             st.markdown("**3. Reportes y Método Alfa**")
-            st.caption("Consulta y descarga en CSV los registros y resúmenes de la sesión en «Reportes», y revisa "
-                       "los algoritmos más frecuentes en «Método Alfa».")
+            st.caption("Consulta las gráficas comparativas y descarga en CSV los registros y resúmenes de la sesión "
+                       "en «Reportes», y revisa los algoritmos más frecuentes en «Método Alfa».")
 
     st.subheader("Esquema de referencia REPDA / CONAGUA (10 campos)")
     st.markdown(
@@ -1142,6 +1258,11 @@ if vista == "1 · Introducción del proyecto":
         ("caudal_litros_segundo", "Simulado", "Informativo · Estimado a partir del volumen anual (12 h/día de bombeo)"),
     ], columns=["Campo", "Origen", "Rol y detalle"]), hide_index=True, use_container_width=True)
 
+    st.write("")
+    _, col_next_1 = st.columns([3.2, 1.8])
+    if col_next_1.button("Continuar a 2 · Carga de Datos →", type="primary", use_container_width=True, key="nav_1_to_2"):
+        ir_a_seccion("2 · Carga de Datos")
+
 # ───────────────────────────── 2 · Carga de Datos ─────────────────────────────
 elif vista == "2 · Carga de Datos":
     seccion("Carga de datos en memoria RAM")
@@ -1155,27 +1276,44 @@ elif vista == "2 · Carga de Datos":
             help="Selecciona un archivo .txt o .csv desde tu equipo para cargarlo en memoria RAM.",
         )
 
-        # Si el usuario quita el archivo del uploader, limpiar la base cargada
-        if archivo_subido is None and ss.get("dataset") is not None:
-            ss.dataset = None
-            ss.pop("ultimo_upload", None)
-            ss.pop("orden", None)
-            ss.resultado = None
-            ds = None
-        elif archivo_subido is not None and ss.get("ultimo_upload") != (archivo_subido.name, archivo_subido.size):
+        # Gestión determinista entre archivo subido y muestra incluida
+        if archivo_subido is not None and ss.get("ultimo_upload") != (archivo_subido.name, archivo_subido.size):
             try:
                 ss.dataset = parsear_archivo_local(archivo_subido)
                 ss.ultimo_upload = (archivo_subido.name, archivo_subido.size)
+                ss.modo_carga = "upload"
                 ss.pop("orden", None)
                 ss.resultado = None
                 ss.n_preview = min(30, len(ss.dataset["filas"]))
                 ds = ss.dataset
             except Exception as exc:
                 st.error(f"No se pudo procesar el archivo seleccionado: {exc}")
+        elif archivo_subido is None and ss.get("modo_carga") == "upload":
+            ss.dataset = None
+            ss.pop("ultimo_upload", None)
+            ss.modo_carga = None
+            ss.pop("orden", None)
+            ss.resultado = None
+            ds = None
 
         if ds is None:
-            st.info("No hay ninguna base de datos cargada. Selecciona y sube un archivo local (`.txt` o `.csv`) "
-                    "para visualizar sus datos y habilitar la ordenación y búsqueda.")
+            st.info("No hay ninguna base de datos cargada. Selecciona y sube un archivo local (`.txt` o `.csv`), "
+                    "o utiliza la muestra incluida para probar el sistema de inmediato.")
+            col_m_txt, col_m_btn = st.columns([2.9, 1.7], vertical_alignment="center")
+            col_m_txt.caption("¿No tienes un archivo `.csv` o `.txt` a la mano en este dispositivo?")
+            if col_m_btn.button("Cargar muestra incluida (30,000 reg.)", key="btn_cargar_muestra",
+                                use_container_width=True):
+                try:
+                    ss.dataset = cargar_muestra_incluida()
+                    ss.ultimo_upload = None
+                    ss.modo_carga = "muestra"
+                    ss.pop("orden", None)
+                    ss.resultado = None
+                    ss.n_preview = min(30, len(ss.dataset["filas"]))
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"No se pudo cargar la muestra incluida: {exc}")
+
             st.markdown(
                 '<div class="meta-box">'
                 '<strong>Nombre del archivo:</strong> Sin archivo seleccionado<br>'
@@ -1200,10 +1338,21 @@ elif vista == "2 · Carga de Datos":
             m3.metric("Tamaño", formatear_tamano_corto(ds["tamano"]))
             m4.metric("Tiempo de carga (ns)", f"{ds['t_carga']:,}")
 
-            if archivo_subido is not None:
+            if ss.get("modo_carga") == "upload" and archivo_subido is not None:
                 _, col_remedir = st.columns([3.4, 1.4])
                 if col_remedir.button("Medir la carga de nuevo", key="btn_carga", use_container_width=True):
                     ss.dataset = parsear_archivo_local(archivo_subido)
+                    st.rerun()
+            elif ss.get("modo_carga") == "muestra":
+                _, col_quitar, col_remedir = st.columns([2.2, 1.3, 1.3])
+                if col_quitar.button("Quitar muestra de RAM", key="btn_quitar_muestra", use_container_width=True):
+                    ss.dataset = None
+                    ss.modo_carga = None
+                    ss.pop("orden", None)
+                    ss.resultado = None
+                    st.rerun()
+                if col_remedir.button("Medir la carga de nuevo", key="btn_carga_muestra", use_container_width=True):
+                    ss.dataset = cargar_muestra_incluida()
                     st.rerun()
 
     if ds is not None:
@@ -1218,10 +1367,15 @@ elif vista == "2 · Carga de Datos":
                 st.dataframe(pd.DataFrame(filas_esq, columns=["Campo", "Rol asignado", "Tipo", "Origen"]),
                              hide_index=True, use_container_width=True)
 
-        st.success(
-            f"Se cargaron **{len(ds['filas']):,}** registros en memoria RAM desde **{ds['nombre']}** "
-            f"en **{ds['t_carga']:,} nanosegundos**."
-        )
+        col_ok_msg, col_next_2 = st.columns([3.3, 1.7], vertical_alignment="center")
+        with col_ok_msg:
+            st.success(
+                f"Se cargaron **{len(ds['filas']):,}** registros en memoria RAM desde **{ds['nombre']}** "
+                f"en **{ds['t_carga']:,} nanosegundos**."
+            )
+        with col_next_2:
+            if st.button("Continuar a 3 · Ordenación →", type="primary", use_container_width=True, key="nav_2_to_3"):
+                ir_a_seccion("3 · Ordenación")
 
         st.divider()
         total_regs = len(ds["filas"])
@@ -1250,10 +1404,16 @@ elif vista == "3 · Ordenación":
     seccion("Disparador aleatorio de ordenación", SVG_ORDENACION)
     if ds is None:
         st.warning("No hay ninguna base de datos cargada en memoria RAM. Ve a la sección **«2 · Carga de Datos»** y "
-                   "sube un archivo local (`.txt` o `.csv`) para ejecutar la ordenación.")
+                   "sube un archivo local (`.txt` o `.csv`) o carga la muestra incluida para ejecutar la ordenación.")
+        if st.button("Ir a 2 · Carga de Datos →", type="primary", key="nav_3_to_2"):
+            ir_a_seccion("2 · Carga de Datos")
     else:
         st.write(f"Al pulsar el botón se sortea el campo clave (1 a {len(ds['claves'])}) y el método de ordenamiento "
                  f"que le corresponde sobre los **{len(ds['filas']):,}** registros cargados en RAM.")
+
+        with st.expander("Ver matriz de campos clave y algoritmos aplicables"):
+            st.dataframe(construir_matriz_elegibilidad(ds), hide_index=True, use_container_width=True)
+
         etiqueta = "Repetir ordenación aleatoria" if "orden" in ss else "Ejecutar ordenación aleatoria"
         if st.button(etiqueta, type="primary", key="btn_orden"):
             with st.spinner(f"Sorteando campo y método, y ordenando {len(ds['filas']):,} registros…"):
@@ -1285,13 +1445,22 @@ elif vista == "3 · Ordenación":
                             f"movimientos por registro.")
                 st.markdown(f"- **Nota:** {inf['nota']}")
 
-            col_cant_ord, _ = st.columns([1.4, 2.6])
+            col_cant_ord, col_dl_ord, _ = st.columns([1.5, 1.6, 1.3], vertical_alignment="bottom")
             with col_cant_ord:
                 st.number_input(
                     "Cantidad de registros ordenados a visualizar",
                     min_value=1, max_value=len(o["datos"]),
                     value=min(ss.n_ord_preview, len(o["datos"])), step=5,
                     key="num_ord_preview", on_change=_sync_ord_preview
+                )
+            with col_dl_ord:
+                nombre_csv_ord = f"ordenado_{o['campo']}_{o['metodo'].lower().replace(' ', '_')}.csv"
+                st.download_button(
+                    "Descargar base ordenada (CSV)",
+                    a_df(o["datos"], o["campos"]).to_csv(index=False).encode("utf-8-sig"),
+                    nombre_csv_ord,
+                    "text/csv",
+                    use_container_width=True,
                 )
             n_op = min(ss.n_ord_preview, len(o["datos"]))
 
@@ -1301,15 +1470,21 @@ elif vista == "3 · Ordenación":
             f2.markdown(f"**Últimos {n_op:,} ordenados**")
             f2.dataframe(a_df(o["datos"][-n_op:], o["campos"]), hide_index=True, use_container_width=True)
 
-            st.caption("El historial acumulado y el resumen estadístico de todas las ordenaciones se encuentran en la "
-                       "sección **«5 · Reportes»**.")
+            st.write("")
+            nav_o1, nav_o2, _ = st.columns([1.6, 1.5, 1.9])
+            if nav_o1.button("Continuar a 4 · Búsqueda →", type="primary", use_container_width=True, key="nav_3_to_4"):
+                ir_a_seccion("4 · Búsqueda")
+            if nav_o2.button("Ver 5 · Reportes →", type="secondary", use_container_width=True, key="nav_3_to_5"):
+                ir_a_seccion("5 · Reportes")
 
 # ───────────────────────────── 4 · Búsqueda ─────────────────────────────
 elif vista == "4 · Búsqueda":
     seccion("Disparador aleatorio de búsqueda", SVG_BUSQUEDA)
     if ds is None:
         st.warning("No hay ninguna base de datos cargada en memoria RAM. Ve a la sección **«2 · Carga de Datos»** y "
-                   "sube un archivo local (`.txt` o `.csv`) para ejecutar la búsqueda.")
+                   "sube un archivo local (`.txt` o `.csv`) o carga la muestra incluida para ejecutar la búsqueda.")
+        if st.button("Ir a 2 · Carga de Datos →", type="primary", key="nav_4_to_2"):
+            ir_a_seccion("2 · Carga de Datos")
     else:
         st.write("El tipo de búsqueda (lineal o binaria) se sortea de forma independiente a la ordenación.")
         if st.button("Sortear tipo de búsqueda", type="primary", key="btn_busq"):
@@ -1323,6 +1498,8 @@ elif vista == "4 · Búsqueda":
             if tipo == "Binaria" and "orden" not in ss:
                 st.warning("La búsqueda binaria requiere un campo clave ordenado. Ejecuta primero la ordenación en la "
                            "sección «3 · Ordenación» y regresa aquí.")
+                if st.button("Ir a 3 · Ordenación →", type="primary", key="nav_4_to_3"):
+                    ir_a_seccion("3 · Ordenación")
             else:
                 n_b, n_e = ss.get("n_busq", 0), ss.get("n_ejec", 0)
                 if tipo == "Binaria":
@@ -1336,12 +1513,30 @@ elif vista == "4 · Búsqueda":
                     base, idx_b = ds["filas"], campos_act.index(campo_b)
 
                 es_texto = campo_b in ds["campos_texto"]
-                ejemplo = str(random.Random(n_b * 1000 + n_e).choice(base)[idx_b])
+                seed_muestras = n_b * 1000 + n_e + sum(ord(ch) for ch in campo_b)
+                muestras_reales = obtener_muestras_campo(base, idx_b, seed_muestras, n=4)
+                ejemplo = muestras_reales[0] if muestras_reales else ""
                 ayuda_txt = AYUDA_TEXTO if es_texto else AYUDA.get(campo_b, "Valor numérico exacto")
                 st.caption("Formato esperado: " + ayuda_txt)
+
+                input_key = f"valor_{n_b}_{n_e}_{campo_b}"
+                if muestras_reales:
+                    st.caption("Datos reales disponibles en este campo (haz clic para rellenar el buscador):")
+                    cols_ej = st.columns(len(muestras_reales) + 1)
+                    for idx_ej, val_ej in enumerate(muestras_reales):
+                        etiqueta_ej = val_ej if len(val_ej) <= 22 else val_ej[:20] + "…"
+                        if cols_ej[idx_ej].button(etiqueta_ej, key=f"ej_{n_b}_{n_e}_{campo_b}_{idx_ej}",
+                                                  use_container_width=True, help=f"Usar: {val_ej}"):
+                            ss[input_key] = val_ej
+                            st.rerun()
+                    if cols_ej[-1].button("🎲 Otro al azar", key=f"ej_azar_{n_b}_{n_e}_{campo_b}",
+                                          use_container_width=True, help="Seleccionar otro registro existente al azar"):
+                        ss[input_key] = str(random.choice(base)[idx_b])
+                        st.rerun()
+
                 with st.form(f"form_busqueda_{n_b}_{n_e}"):
                     valor_txt = st.text_input(f"Dato a buscar en {campo_b}", placeholder=f"ej. {ejemplo}",
-                                              key=f"valor_{n_b}_{n_e}_{campo_b}")
+                                              key=input_key)
                     enviar = st.form_submit_button("Buscar", type="primary")
 
                 if enviar and valor_txt.strip():
@@ -1394,16 +1589,17 @@ elif vista == "4 · Búsqueda":
                         if len(r["hallados"]) > 50:
                             st.caption(f"Se muestran 50 de {len(r['hallados']):,} coincidencias.")
                     else:
-                        st.caption("Sin resultados: revisa el formato o prueba con un dato que exista "
-                                   "(el ejemplo gris del campo existe).")
+                        st.caption("Sin resultados: revisa el formato o selecciona alguno de los datos reales sugeridos arriba.")
 
-        st.caption("El historial acumulado y el resumen estadístico de todas las búsquedas se encuentran en la "
-                   "sección **«5 · Reportes»**.")
+                    st.write("")
+                    _, col_nav_5 = st.columns([3.4, 1.6])
+                    if col_nav_5.button("Ver 5 · Reportes →", type="secondary", use_container_width=True, key="nav_4_to_5"):
+                        ir_a_seccion("5 · Reportes")
 
 # ───────────────────────────── 5 · Reportes ─────────────────────────────
 elif vista == "5 · Reportes":
     seccion("Reportes de ejecución de la sesión", SVG_REPORTES)
-    st.write("Consulta y descarga los registros detallados y resúmenes estadísticos de las ordenaciones y búsquedas "
+    st.write("Consulta las métricas, gráficas comparativas y descargas en CSV de las ordenaciones y búsquedas "
              "realizadas durante esta sesión.")
 
     regs_ord = ss.get("registro", [])
@@ -1437,6 +1633,18 @@ elif vista == "5 · Reportes":
             },
         ).round(0).astype(int).reset_index()
         st.dataframe(resumen_ord, hide_index=True, use_container_width=True)
+
+        st.markdown("**Comparativa visual de rendimiento (ordenación)**")
+        g_o1, g_o2 = st.columns(2)
+        with g_o1:
+            st.caption("Tiempo promedio de ejecución (ns)")
+            st.bar_chart(resumen_ord.set_index("Método")[["Tiempo promedio (ns)"]], color="#611232")
+        with g_o2:
+            st.caption("Comparaciones vs. Movimientos promedio")
+            st.bar_chart(
+                resumen_ord.set_index("Método")[["Comparaciones (prom.)", "Movimientos (prom.)"]],
+                color=["#A57F2C", "#1E5B4F"],
+            )
 
         dl1, dl2, _ = st.columns([1.4, 1.4, 1.2])
         dl1.download_button(
@@ -1476,6 +1684,15 @@ elif vista == "5 · Reportes":
             },
         ).round(0).astype(int).reset_index()
         st.dataframe(resumen_busq, hide_index=True, use_container_width=True)
+
+        st.markdown("**Comparativa visual de rendimiento (búsqueda)**")
+        g_b1, g_b2 = st.columns(2)
+        with g_b1:
+            st.caption("Tiempo promedio de búsqueda (ns)")
+            st.bar_chart(resumen_busq.set_index("Método")[["Tiempo promedio (ns)"]], color="#611232")
+        with g_b2:
+            st.caption("Comparaciones promedio por búsqueda")
+            st.bar_chart(resumen_busq.set_index("Método")[["Comparaciones (prom.)"]], color="#1E5B4F")
 
         db1, db2, _ = st.columns([1.4, 1.4, 1.2])
         db1.download_button(
