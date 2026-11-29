@@ -23,12 +23,13 @@ PERFILES = "perfiles_web.json"                    # Perfiles de usuario y sus co
 PATRON_ALIAS = re.compile(r"(?=.*\w)[\w .\-]{2,30}")
 
 SECCIONES = [
-    "1 · Datos",
-    "2 · Ordenación",
-    "3 · Búsqueda",
-    "4 · Análisis comparativo",
-    "5 · Método Alfa",
-    "6 · Bibliografía",
+    "1 · Introducción del proyecto",
+    "2 · Carga de Datos",
+    "3 · Ordenación",
+    "4 · Búsqueda",
+    "5 · Reportes",
+    "6 · Método Alfa",
+    "7 · Fuentes",
 ]
 
 st.set_page_config(
@@ -303,6 +304,17 @@ SVG_BUSQUEDA = (
     '</svg>'
 )
 
+SVG_REPORTES = (
+    '<svg width="150" height="58" viewBox="0 0 180 68" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    '<rect x="24" y="8" width="132" height="52" rx="5" fill="#FAF8F5" stroke="#D5CEC2" stroke-width="1.5"/>'
+    '<rect x="36" y="18" width="46" height="7" rx="2" fill="#611232"/>'
+    '<rect x="88" y="18" width="54" height="7" rx="2" fill="#A57F2C"/>'
+    '<rect x="36" y="31" width="106" height="6" rx="2" fill="#DFD8CC"/>'
+    '<rect x="36" y="43" width="76" height="6" rx="2" fill="#1E5B4F"/>'
+    '<rect x="118" y="43" width="24" height="6" rx="2" fill="#9B2247"/>'
+    '</svg>'
+)
+
 SVG_ALFA = (
     '<svg width="140" height="58" viewBox="0 0 160 68" fill="none" xmlns="http://www.w3.org/2000/svg">'
     '<rect x="24" y="34" width="32" height="24" rx="3" fill="#9B2247"/>'
@@ -363,13 +375,6 @@ INFO = {
         espacio="O(1)", estable="No",
         idea="Construye un montículo máximo y extrae repetidamente la raíz para colocarla al final.",
         nota="No usa memoria adicional, pero hace más comparaciones y accesos dispersos que Quick o Merge."),
-}
-
-# Métodos que se pueden comparar en el análisis extra, por campo (se excluyen combinaciones inviables en memoria)
-APLICABLES_DEFECTO = {
-    "id_titulo_concesion": ["Radix Sort", "Counting Sort", "Quick Sort", "Merge Sort", "Heap Sort"],
-    "volumen_extraido_m3": ["Radix Sort", "Bucket Sort", "Quick Sort", "Merge Sort", "Heap Sort"],
-    "fecha_concesion": ["Radix Sort", "Quick Sort", "Merge Sort", "Heap Sort"],
 }
 
 AYUDA = {
@@ -498,7 +503,6 @@ def parsear_archivo_local(uploaded_file):
             claves=pp.CLAVES,
             metodos=pp.METODOS,
             campos_texto=pp.CAMPOS_TEXTO,
-            aplicables=APLICABLES_DEFECTO,
             nombre=nombre,
             tamano=tam,
             origen=origen_completo,
@@ -533,7 +537,6 @@ def parsear_archivo_local(uploaded_file):
     seleccion = candidatos[:3]
     claves = {i + 1: c for i, c in enumerate(seleccion)}
     metodos = {}
-    aplicables = {}
     info_num = {x[0]: (x[1], x[2]) for x in claves_num}
 
     for i, c in claves.items():
@@ -548,7 +551,6 @@ def parsear_archivo_local(uploaded_file):
         else:
             mets = ["Quick Sort", "Merge Sort", "Heap Sort"]
         metodos[i] = mets
-        aplicables[c] = mets
 
     t_ns = time.perf_counter_ns() - t0
     return dict(
@@ -557,7 +559,6 @@ def parsear_archivo_local(uploaded_file):
         claves=claves,
         metodos=metodos,
         campos_texto=campos_texto,
-        aplicables=aplicables,
         nombre=nombre,
         tamano=tam,
         origen=origen_completo,
@@ -618,10 +619,10 @@ def limpiar_estado_sesion():
         "orden", "n_ejec", "registro", "stats",
         "tipo_busqueda", "n_busq", "resultado",
         "n_ejec_busq", "registro_busqueda", "stats_busqueda",
-        "comparacion", "dataset", "ultimo_upload",
+        "dataset", "ultimo_upload",
         "sb_seccion_desplegable", "menu_usuario_opcion",
         "num_preview_datos", "num_preview_menu", "num_ord_preview",
-        "campo_cmp", "uploader_datos_local",
+        "uploader_datos_local",
     ]
     for clave in claves_borrar:
         st.session_state.pop(clave, None)
@@ -837,8 +838,8 @@ if not ss.autenticado:
 
     st.markdown(
         '<div class="inst-footer">'
-        '<strong>Equipo 6:</strong> Leonardo Mendoza Santana y Ricardo &nbsp;|&nbsp; '
-        '<strong>IA utilizada:</strong> Claude (Anthropic)'
+        '<strong>Equipo 6:</strong> Leonardo Mendoza Santana y Ricardo Ulises Ojeda Galván &nbsp;|&nbsp; '
+        '<strong>IA utilizada:</strong> Claude (Anthropic) y Gemini (Google)'
         '</div>',
         unsafe_allow_html=True,
     )
@@ -870,7 +871,7 @@ with st.sidebar:
     if ds is not None:
         st.caption(f"Archivo activo: **{ds['nombre']}** ({len(ds['filas']):,} registros)")
     else:
-        st.caption("Archivo activo: **Ninguno** (sube un archivo en 1 · Datos)")
+        st.caption("Archivo activo: **Ninguno** (sube un archivo en 2 · Carga de Datos)")
 
 # ───────────── Encabezado y Menú de Usuario ─────────────
 st.markdown(
@@ -935,7 +936,7 @@ with col_user:
                     key="num_preview_menu", on_change=_sync_preview_menu
                 )
             else:
-                st.caption("Carga un archivo local en «1 · Datos» para ajustar la vista previa.")
+                st.caption("Carga un archivo local en «2 · Carga de Datos» para ajustar la vista previa.")
             if activo:
                 nueva_clave = st.text_input("Nueva clave (vacío para quitar)", type="password",
                                             max_chars=40, key="cfg_nueva_clave")
@@ -949,10 +950,13 @@ with col_user:
         elif opcion_menu == "? Ayuda":
             st.markdown(
                 "**Guía rápida:**\n"
-                "- **1 · Datos:** Selecciona y carga tu archivo local `.txt` o `.csv` en RAM.\n"
-                "- **2 · Ordenación:** Sortea campo clave (1–3) y algoritmo.\n"
-                "- **3 · Búsqueda:** Sortea búsqueda Lineal o Binaria (requiere ordenación previa).\n"
-                "- **5 · Método Alfa:** Consulta los algoritmos más seleccionados de ordenación y búsqueda."
+                "- **1 · Introducción del proyecto:** Contexto y estructura de datos.\n"
+                "- **2 · Carga de Datos:** Sube tu archivo local `.txt` o `.csv` en RAM.\n"
+                "- **3 · Ordenación:** Sortea campo clave (1–3) y algoritmo.\n"
+                "- **4 · Búsqueda:** Sortea búsqueda Lineal o Binaria (requiere ordenación previa).\n"
+                "- **5 · Reportes:** Consulta y descarga los registros y resúmenes de la sesión.\n"
+                "- **6 · Método Alfa:** Consulta los algoritmos más seleccionados de ordenación y búsqueda.\n"
+                "- **7 · Fuentes:** Referencias de datos, software e IA utilizada."
             )
 
         st.divider()
@@ -962,24 +966,69 @@ with col_user:
 
 st.write("")
 
-# ───────────────────────────── 1 · Datos ─────────────────────────────
-if vista == "1 · Datos":
-    seccion("Presentación del proyecto y carga de datos")
-    with st.expander("Introducción del proyecto", expanded=True):
+# ───────────────────────────── 1 · Introducción del proyecto ─────────────────────────────
+if vista == "1 · Introducción del proyecto":
+    seccion("Introducción del proyecto")
+    with st.container(border=True):
         col_intro_txt, col_intro_img = st.columns([1.45, 1], vertical_alignment="center")
         with col_intro_txt:
             st.markdown(
-                "Esta aplicación permite seleccionar y cargar un archivo local de datos en formato **`.txt` o "
-                "`.csv`** directamente en **memoria RAM**, mostrando su nombre, tamaño, origen y tiempo de carga "
-                "en nanosegundos.\n\n"
-                "A partir de los registros cargados, permite **ordenarlos** con un método elegido al azar según el "
-                "campo clave sorteado y realizar una **búsqueda** (lineal o binaria) también sorteada, midiendo "
-                "comparaciones, movimientos y el algoritmo dominante (**Método Alfa**)."
+                "Esta aplicación web analiza en **memoria RAM** títulos de concesión de pozos destinados al riego "
+                "agrícola (esquema **REPDA / CONAGUA**), así como cualquier conjunto de datos tabular cargado por el "
+                "usuario en formato **`.txt` o `.csv`**.\n\n"
+                "El sistema permite cargar dinámicamente un archivo local mostrando su nombre, tamaño, origen y "
+                "tiempo de lectura en nanosegundos; **ordenar** los registros mediante un disparador aleatorio que "
+                "sortea tanto el campo clave como el algoritmo aplicable (**Radix Sort, Counting Sort, Bucket Sort, "
+                "Quick Sort, Merge Sort o Heap Sort**); y ejecutar búsquedas (**Lineal o Binaria**) también sorteadas "
+                "de manera independiente.\n\n"
+                "Cada ejecución mide tiempo en **nanosegundos**, comparaciones e intercambios/movimientos, "
+                "consolidando los resultados en la sección de **Reportes** y determinando el algoritmo dominante "
+                "(**Método Alfa**)."
             )
         with col_intro_img:
             st.markdown(SVG_POZOS_DATOS, unsafe_allow_html=True)
 
-    # ── Selector de archivo local (.txt / .csv) y metadatos de carga
+    st.subheader("Flujo de operación del sistema")
+    c_f1, c_f2, c_f3 = st.columns(3)
+    with c_f1:
+        with st.container(border=True):
+            st.markdown("**1. Carga de Datos**")
+            st.caption("Selecciona y sube un archivo `.txt` o `.csv` desde tu equipo. El sistema detecta "
+                       "automáticamente codificación, separador y columnas para cargarlo en memoria RAM.")
+    with c_f2:
+        with st.container(border=True):
+            st.markdown("**2. Ordenación y Búsqueda**")
+            st.caption("Ejecuta el sorteo aleatorio de campo clave y algoritmo de ordenamiento, y realiza búsquedas "
+                       "lineales o binarias midiendo rendimiento en nanosegundos.")
+    with c_f3:
+        with st.container(border=True):
+            st.markdown("**3. Reportes y Método Alfa**")
+            st.caption("Consulta y descarga en CSV los registros y resúmenes de la sesión en «Reportes», y revisa "
+                       "los algoritmos más frecuentes en «Método Alfa».")
+
+    st.subheader("Esquema de referencia REPDA / CONAGUA (10 campos)")
+    st.markdown(
+        "Cuando se carga el archivo de concesiones de pozos de riego agrícola (`Pozos_Riego_30000_local.csv`), "
+        "los datos combinan campos oficiales del **Registro Público de Derechos de Agua (REPDA)** con variables "
+        "operativas simuladas para completar el monitoreo hidráulico:"
+    )
+    st.dataframe(pd.DataFrame([
+        ("id_titulo_concesion", "Real", "Campo Clave 1 · Folio numérico del número de título"),
+        ("volumen_extraido_m3", "Real", "Campo Clave 2 · Volumen de extracción anual (m³)"),
+        ("fecha_concesion", "Real", "Campo Clave 3 · Fecha de registro del título (AAAAMMDD)"),
+        ("nombre_titular", "Real", "Informativo · Titular de la concesión"),
+        ("estado", "Real", "Informativo · Entidad federativa tomada de la clave del título"),
+        ("uso_principal", "Real", "Informativo · Uso agrícola"),
+        ("municipio", "Simulado", "Informativo · Municipio agrícola del estado asignado al azar"),
+        ("profundidad_pozo_m", "Simulado", "Informativo · Valor aleatorio entre 15 y 450 m"),
+        ("estatus_pozo", "Simulado", "Informativo · Activo, Mantenimiento, Suspendido o Clausurado"),
+        ("caudal_litros_segundo", "Simulado", "Informativo · Estimado a partir del volumen anual (12 h/día de bombeo)"),
+    ], columns=["Campo", "Origen", "Rol y detalle"]), hide_index=True, use_container_width=True)
+
+# ───────────────────────────── 2 · Carga de Datos ─────────────────────────────
+elif vista == "2 · Carga de Datos":
+    seccion("Carga de datos en memoria RAM")
+
     with st.container(border=True):
         st.subheader("Carga de archivo local y metadatos")
         archivo_subido = st.file_uploader(
@@ -995,7 +1044,6 @@ if vista == "1 · Datos":
             ss.pop("ultimo_upload", None)
             ss.pop("orden", None)
             ss.resultado = None
-            ss.pop("comparacion", None)
             ds = None
         elif archivo_subido is not None and ss.get("ultimo_upload") != (archivo_subido.name, archivo_subido.size):
             try:
@@ -1003,7 +1051,6 @@ if vista == "1 · Datos":
                 ss.ultimo_upload = (archivo_subido.name, archivo_subido.size)
                 ss.pop("orden", None)
                 ss.resultado = None
-                ss.pop("comparacion", None)
                 ss.n_preview = min(30, len(ss.dataset["filas"]))
                 ds = ss.dataset
             except Exception as exc:
@@ -1043,27 +1090,8 @@ if vista == "1 · Datos":
                     st.rerun()
 
     if ds is not None:
-        with st.expander("Origen y estructura de los campos del archivo cargado"):
-            if ds["es_estandar"]:
-                st.markdown(
-                    "El archivo cargado corresponde al esquema del proyecto **REPDA / CONAGUA** (aprovechamientos "
-                    "de uso **agrícola** con extracción de **aguas subterráneas**). Los campos de ubicación y "
-                    "operación hidráulica que el reporte público no incluye fueron generados para completar los "
-                    "10 campos."
-                )
-                st.dataframe(pd.DataFrame([
-                    ("id_titulo_concesion", "Real", "Folio numérico del número de título"),
-                    ("volumen_extraido_m3", "Real", "Volumen de extracción anual, redondeado"),
-                    ("fecha_concesion", "Real", "Fecha de registro del título (AAAAMMDD)"),
-                    ("nombre_titular", "Real", "Titular del título"),
-                    ("estado", "Real", "Entidad federativa tomada de la clave del título"),
-                    ("uso_principal", "Real", "Uso agrícola"),
-                    ("municipio", "Simulado", "Municipio agrícola del estado, al azar"),
-                    ("profundidad_pozo_m", "Simulado", "Valor aleatorio entre 15 y 450 m"),
-                    ("estatus_pozo", "Simulado", "Activo, Mantenimiento, Suspendido o Clausurado"),
-                    ("caudal_litros_segundo", "Simulado", "Estimado a partir del volumen anual (12 h/día de bombeo)"),
-                ], columns=["Campo", "Origen", "Detalle"]), hide_index=True, use_container_width=True)
-            else:
+        if not ds["es_estandar"]:
+            with st.expander("Estructura y campos clave detectados en el archivo personalizado"):
                 roles_inv = {v: f"Campo Clave {k}" for k, v in ds["claves"].items()}
                 filas_esq = [
                     (c, roles_inv.get(c, "Informativo"), "Texto" if c in ds["campos_texto"] else "Numérico",
@@ -1079,7 +1107,6 @@ if vista == "1 · Datos":
         )
 
         st.divider()
-        # ── Control selector único de cantidad exacta de registros a visualizar
         total_regs = len(ds["filas"])
         n_actual = min(max(1, ss.n_preview), max(1, total_regs))
         ss.n_preview = n_actual
@@ -1101,12 +1128,12 @@ if vista == "1 · Datos":
             st.subheader(f"Últimos {n_prev:,} registros")
             st.dataframe(a_df(ds["filas"][-n_prev:], ds["campos"]), use_container_width=True, hide_index=True)
 
-# ───────────────────────────── 2 · Ordenación ─────────────────────────────
-elif vista == "2 · Ordenación":
+# ───────────────────────────── 3 · Ordenación ─────────────────────────────
+elif vista == "3 · Ordenación":
     seccion("Disparador aleatorio de ordenación", SVG_ORDENACION)
     if ds is None:
-        st.warning("No hay ninguna base de datos cargada en memoria RAM. Ve a la sección **«1 · Datos»** y sube "
-                   "un archivo local (`.txt` o `.csv`) para ejecutar la ordenación.")
+        st.warning("No hay ninguna base de datos cargada en memoria RAM. Ve a la sección **«2 · Carga de Datos»** y "
+                   "sube un archivo local (`.txt` o `.csv`) para ejecutar la ordenación.")
     else:
         st.write(f"Al pulsar el botón se sortea el campo clave (1 a {len(ds['claves'])}) y el método de ordenamiento "
                  f"que le corresponde sobre los **{len(ds['filas']):,}** registros cargados en RAM.")
@@ -1157,29 +1184,15 @@ elif vista == "2 · Ordenación":
             f2.markdown(f"**Últimos {n_op:,} ordenados**")
             f2.dataframe(a_df(o["datos"][-n_op:], o["campos"]), hide_index=True, use_container_width=True)
 
-            st.divider()
-            seccion("Registro de ejecuciones")
-            reg = pd.DataFrame(ss.registro)
-            st.dataframe(reg, hide_index=True, use_container_width=True)
-            st.download_button("Descargar registro (CSV)", reg.to_csv(index=False).encode("utf-8-sig"),
-                               "registro_ejecuciones.csv", "text/csv")
+            st.caption("El historial acumulado y el resumen estadístico de todas las ordenaciones se encuentran en la "
+                       "sección **«5 · Reportes»**.")
 
-            st.subheader("Resumen por método (esta sesión)")
-            est = pd.DataFrame(ss.stats)
-            resumen = est.groupby("Método").agg(
-                Veces=("t", "size"), **{"Tiempo promedio (ns)": ("t", "mean"), "Tiempo mínimo (ns)": ("t", "min"),
-                                        "Tiempo máximo (ns)": ("t", "max"), "Comparaciones (prom.)": ("c", "mean"),
-                                        "Movimientos (prom.)": ("m", "mean")}).round(0).astype(int).reset_index()
-            st.dataframe(resumen, hide_index=True, use_container_width=True)
-            st.caption("Cada método se ejecuta sobre el campo que le tocó en el sorteo, así que estos tiempos no son "
-                       "directamente comparables entre métodos. Para una comparación justa usa la sección 4.")
-
-# ───────────────────────────── 3 · Búsqueda ─────────────────────────────
-elif vista == "3 · Búsqueda":
+# ───────────────────────────── 4 · Búsqueda ─────────────────────────────
+elif vista == "4 · Búsqueda":
     seccion("Disparador aleatorio de búsqueda", SVG_BUSQUEDA)
     if ds is None:
-        st.warning("No hay ninguna base de datos cargada en memoria RAM. Ve a la sección **«1 · Datos»** y sube "
-                   "un archivo local (`.txt` o `.csv`) para ejecutar la búsqueda.")
+        st.warning("No hay ninguna base de datos cargada en memoria RAM. Ve a la sección **«2 · Carga de Datos»** y "
+                   "sube un archivo local (`.txt` o `.csv`) para ejecutar la búsqueda.")
     else:
         st.write("El tipo de búsqueda (lineal o binaria) se sortea de forma independiente a la ordenación.")
         if st.button("Sortear tipo de búsqueda", type="primary", key="btn_busq"):
@@ -1192,7 +1205,7 @@ elif vista == "3 · Búsqueda":
             st.info(f"Tipo de búsqueda sorteada: **{tipo}**")
             if tipo == "Binaria" and "orden" not in ss:
                 st.warning("La búsqueda binaria requiere un campo clave ordenado. Ejecuta primero la ordenación en la "
-                           "sección «2 · Ordenación» y regresa aquí.")
+                           "sección «3 · Ordenación» y regresa aquí.")
             else:
                 n_b, n_e = ss.get("n_busq", 0), ss.get("n_ejec", 0)
                 if tipo == "Binaria":
@@ -1267,64 +1280,104 @@ elif vista == "3 · Búsqueda":
                         st.caption("Sin resultados: revisa el formato o prueba con un dato que exista "
                                    "(el ejemplo gris del campo existe).")
 
-        if ss.get("registro_busqueda"):
-            st.divider()
-            seccion("Registro de ejecuciones")
-            reg_b = pd.DataFrame(ss.registro_busqueda)
-            st.dataframe(reg_b, hide_index=True, use_container_width=True)
-            st.download_button("Descargar registro (CSV)", reg_b.to_csv(index=False).encode("utf-8-sig"),
-                               "registro_busquedas.csv", "text/csv")
+        st.caption("El historial acumulado y el resumen estadístico de todas las búsquedas se encuentran en la "
+                   "sección **«5 · Reportes»**.")
 
-            st.subheader("Resumen por método (esta sesión)")
-            est_b = pd.DataFrame(ss.stats_busqueda)
-            resumen_b = est_b.groupby("Método").agg(
-                Veces=("t", "size"),
-                **{
-                    "Tiempo promedio (ns)": ("t", "mean"),
-                    "Tiempo mínimo (ns)": ("t", "min"),
-                    "Tiempo máximo (ns)": ("t", "max"),
-                    "Comparaciones (prom.)": ("c", "mean"),
-                },
-            ).round(0).astype(int).reset_index()
-            st.dataframe(resumen_b, hide_index=True, use_container_width=True)
+# ───────────────────────────── 5 · Reportes ─────────────────────────────
+elif vista == "5 · Reportes":
+    seccion("Reportes de ejecución de la sesión", SVG_REPORTES)
+    st.write("Consulta y descarga los registros detallados y resúmenes estadísticos de las ordenaciones y búsquedas "
+             "realizadas durante esta sesión.")
 
-# ───────────────────────────── 4 · Análisis comparativo ─────────────────────────────
-elif vista == "4 · Análisis comparativo":
-    seccion("Análisis comparativo (complementario)")
-    if ds is None:
-        st.warning("No hay ninguna base de datos cargada en memoria RAM. Ve a la sección **«1 · Datos»** y sube "
-                   "un archivo local (`.txt` o `.csv`) para ejecutar la comparación.")
+    regs_ord = ss.get("registro", [])
+    regs_busq = ss.get("registro_busqueda", [])
+
+    r_m1, r_m2, r_m3 = st.columns(3)
+    r_m1.metric("Ordenaciones en sesión", f"{len(regs_ord):,}")
+    r_m2.metric("Búsquedas en sesión", f"{len(regs_busq):,}")
+    r_m3.metric("Archivo activo", ds["nombre"] if ds is not None else "Sin archivo")
+
+    st.divider()
+    st.subheader("1. Reportes de Ordenación")
+    if not regs_ord:
+        st.info("Aún no se ha ejecutado ninguna ordenación en esta sesión. Ve a **«3 · Ordenación»** para generar "
+                "registros.")
     else:
-        st.caption(f"Ejecuta varios métodos sobre el mismo campo de **{ds['nombre']}** ({len(ds['filas']):,} registros) "
-                   "para compararlos en igualdad de condiciones. No modifica el registro ni el Método Alfa.")
-        campo_cmp = st.selectbox("Campo a comparar", list(ds["aplicables"]), key="campo_cmp")
-        if st.button("Comparar métodos", type="primary", key="btn_cmp"):
-            idx_c = ds["campos"].index(campo_cmp)
-            filas_cmp = []
-            with st.spinner("Ejecutando métodos…"):
-                for met in ds["aplicables"][campo_cmp]:
-                    ctc = pp.Cont()
-                    t0 = time.perf_counter_ns()
-                    res = pp.ALGORITMOS[met](ds["filas"], idx_c, ctc)
-                    tc = time.perf_counter_ns() - t0
-                    ok = all(res[i][idx_c] <= res[i + 1][idx_c] for i in range(len(res) - 1))
-                    filas_cmp.append({"Método": met, "Tiempo (ns)": tc, "Comparaciones": ctc.c,
-                                      "Movimientos": ctc.m, "Orden correcto": "Sí" if ok else "No"})
-            d = pd.DataFrame(filas_cmp).sort_values("Tiempo (ns)").reset_index(drop=True)
-            d["Veces más lento que el mejor"] = (d["Tiempo (ns)"] / d["Tiempo (ns)"].min()).round(1)
-            ss.comparacion = (campo_cmp, d)
+        st.markdown("**Registro de ejecuciones de ordenación**")
+        df_reg_ord = pd.DataFrame(regs_ord)
+        st.dataframe(df_reg_ord, hide_index=True, use_container_width=True)
 
-        if ss.get("comparacion"):
-            cc, dcmp = ss.comparacion
-            st.markdown(f"**Resultado sobre `{cc}`** — el más rápido fue **{dcmp.iloc[0]['Método']}**.")
-            st.dataframe(dcmp, hide_index=True, use_container_width=True)
-            st.caption("Los tiempos varían un poco entre corridas por la carga del servidor; repite para confirmar "
-                       "tendencias.")
-        else:
-            st.info("Aún no se ha ejecutado ninguna comparación.")
+        st.markdown("**Resumen estadístico por método de ordenamiento (esta sesión)**")
+        est_ord = pd.DataFrame(ss.stats)
+        resumen_ord = est_ord.groupby("Método").agg(
+            Veces=("t", "size"),
+            **{
+                "Tiempo promedio (ns)": ("t", "mean"),
+                "Tiempo mínimo (ns)": ("t", "min"),
+                "Tiempo máximo (ns)": ("t", "max"),
+                "Comparaciones (prom.)": ("c", "mean"),
+                "Movimientos (prom.)": ("m", "mean"),
+            },
+        ).round(0).astype(int).reset_index()
+        st.dataframe(resumen_ord, hide_index=True, use_container_width=True)
 
-# ───────────────────────────── 5 · Método Alfa ─────────────────────────────
-elif vista == "5 · Método Alfa":
+        dl1, dl2, _ = st.columns([1.4, 1.4, 1.2])
+        dl1.download_button(
+            "Descargar registro de ordenación (CSV)",
+            df_reg_ord.to_csv(index=False).encode("utf-8-sig"),
+            "reporte_ordenacion_ejecuciones.csv",
+            "text/csv",
+            use_container_width=True,
+        )
+        dl2.download_button(
+            "Descargar resumen de ordenación (CSV)",
+            resumen_ord.to_csv(index=False).encode("utf-8-sig"),
+            "reporte_ordenacion_resumen.csv",
+            "text/csv",
+            use_container_width=True,
+        )
+
+    st.divider()
+    st.subheader("2. Reportes de Búsqueda")
+    if not regs_busq:
+        st.info("Aún no se ha ejecutado ninguna búsqueda en esta sesión. Ve a **«4 · Búsqueda»** para generar "
+                "registros.")
+    else:
+        st.markdown("**Registro de ejecuciones de búsqueda**")
+        df_reg_busq = pd.DataFrame(regs_busq)
+        st.dataframe(df_reg_busq, hide_index=True, use_container_width=True)
+
+        st.markdown("**Resumen estadístico por método de búsqueda (esta sesión)**")
+        est_busq = pd.DataFrame(ss.stats_busqueda)
+        resumen_busq = est_busq.groupby("Método").agg(
+            Veces=("t", "size"),
+            **{
+                "Tiempo promedio (ns)": ("t", "mean"),
+                "Tiempo mínimo (ns)": ("t", "min"),
+                "Tiempo máximo (ns)": ("t", "max"),
+                "Comparaciones (prom.)": ("c", "mean"),
+            },
+        ).round(0).astype(int).reset_index()
+        st.dataframe(resumen_busq, hide_index=True, use_container_width=True)
+
+        db1, db2, _ = st.columns([1.4, 1.4, 1.2])
+        db1.download_button(
+            "Descargar registro de búsqueda (CSV)",
+            df_reg_busq.to_csv(index=False).encode("utf-8-sig"),
+            "reporte_busqueda_ejecuciones.csv",
+            "text/csv",
+            use_container_width=True,
+        )
+        db2.download_button(
+            "Descargar resumen de búsqueda (CSV)",
+            resumen_busq.to_csv(index=False).encode("utf-8-sig"),
+            "reporte_busqueda_resumen.csv",
+            "text/csv",
+            use_container_width=True,
+        )
+
+# ───────────────────────────── 6 · Método Alfa ─────────────────────────────
+elif vista == "6 · Método Alfa":
     seccion("Método Alfa · Ordenación", SVG_ALFA)
     st.write("El Método Alfa es el método de ordenamiento más veces seleccionado por el sorteo. Se lleva por "
              "separado para tu perfil y para el conjunto de todas las ordenaciones.")
@@ -1385,9 +1438,9 @@ elif vista == "5 · Método Alfa":
         st.dataframe(pd.DataFrame(filas_p).sort_values("Ordenaciones", ascending=False),
                      hide_index=True, use_container_width=True)
 
-# ───────────────────────────── 6 · Bibliografía ─────────────────────────────
-elif vista == "6 · Bibliografía":
-    seccion("Bibliografía y recursos utilizados")
+# ───────────────────────────── 7 · Fuentes ─────────────────────────────
+elif vista == "7 · Fuentes":
+    seccion("Fuentes y recursos utilizados")
 
     st.subheader("Fuentes de datos")
     st.markdown(
@@ -1398,7 +1451,7 @@ elif vista == "6 · Bibliografía":
         "[https://www.datos.gob.mx/](https://www.datos.gob.mx/)"
     )
     st.caption("Los campos municipio, profundidad, estatus y caudal del pozo no provienen de estas fuentes: "
-               "fueron simulados (ver «Origen y estructura de los campos» en la sección 1).")
+               "fueron simulados (ver «Esquema de referencia REPDA / CONAGUA» en la sección 1).")
 
     st.subheader("Herramientas de software")
     st.markdown(
@@ -1415,23 +1468,28 @@ elif vista == "6 · Bibliografía":
     st.subheader("Uso de inteligencia artificial")
     st.markdown(
         "- Anthropic. (2026). *Claude* (modelo Claude Sonnet 5.5) [Asistente de inteligencia artificial]. "
-        "[https://claude.ai](https://claude.ai)"
+        "[https://claude.ai](https://claude.ai)\n"
+        "- Google. (2026). *Gemini* [Asistente de inteligencia artificial]. "
+        "[https://gemini.google.com](https://gemini.google.com)"
     )
     st.markdown(
-        "Claude se utilizó como asistente de programación durante todo el proyecto para: analizar el documento de "
-        "requerimientos; identificar los campos del Excel y mapearlos a las columnas del REPDA; escribir los "
-        "scripts en Python que preparan los 30,000 registros; implementar los algoritmos de ordenamiento (Radix, "
-        "Counting, Bucket, Quick, Merge y Heap Sort) y de búsqueda (lineal y binaria) con su medición en "
-        "nanosegundos; construir la interfaz web con Streamlit, incluidos los perfiles de usuario y el rediseño "
-        "visual; depurar errores; preparar el despliegue público; y proponer mejoras a partir de una "
-        "retroalimentación integral del proyecto."
+        "- **Claude (Anthropic):** Se utilizó en las etapas iniciales del proyecto para analizar el documento de "
+        "requerimientos, identificar los campos del Excel y mapearlos a las columnas del REPDA, escribir los "
+        "scripts iniciales en Python, implementar los algoritmos de ordenamiento (Radix, Counting, Bucket, Quick, "
+        "Merge y Heap Sort) y de búsqueda (lineal y binaria) con medición en nanosegundos, estructurar la primera "
+        "versión de la interfaz web con Streamlit y el sistema de perfiles, y preparar el despliegue inicial.\n"
+        "- **Gemini (Google):** Se utilizó para escalar la base de datos a 30,000 registros sin duplicados, "
+        "implementar la carga dinámica de archivos locales (`.txt` y `.csv`) en memoria RAM con detección "
+        "automática de separadores, codificación y metadatos (nombre, tamaño y origen), configurar el inicio de "
+        "sesión sin base precargada, reestructurar las secciones de la interfaz (separando la introducción, "
+        "centralizando los reportes de ejecución y depurando vistas) y refinar el control de visualización de datos."
     )
 
 st.markdown(
     '<div class="inst-footer">'
     'Proyecto 5 · Métodos de Ordenamiento y Búsqueda &nbsp;|&nbsp; '
-    '<strong>Equipo 6:</strong> Leonardo Mendoza Santana y Ricardo &nbsp;|&nbsp; '
-    '<strong>IA utilizada:</strong> Claude (Anthropic)'
+    '<strong>Equipo 6:</strong> Leonardo Mendoza Santana y Ricardo Ulises Ojeda Galván &nbsp;|&nbsp; '
+    '<strong>IA utilizada:</strong> Claude (Anthropic) y Gemini (Google)'
     '</div>',
     unsafe_allow_html=True,
 )
