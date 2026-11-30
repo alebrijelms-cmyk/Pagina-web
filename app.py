@@ -1629,16 +1629,16 @@ elif vista == "4 · Búsqueda":
                     else:
                         st.caption("Sin resultados: revisa el formato o selecciona alguno de los datos reales sugeridos arriba.")
 
-                    st.write("")
-                    _, col_nav_5 = st.columns([3.4, 1.6])
-                    col_nav_5.button(
-                        "Ver 5 · Reportes →",
-                        type="secondary",
-                        use_container_width=True,
-                        key="nav_4_to_5",
-                        on_click=ir_a_seccion,
-                        args=("5 · Reportes",),
-                    )
+        st.write("")
+        _, col_nav_5 = st.columns([3.4, 1.6])
+        col_nav_5.button(
+            "Continuar a 5 · Reportes →",
+            type="primary" if ss.get("resultado") else "secondary",
+            use_container_width=True,
+            key="nav_4_to_5",
+            on_click=ir_a_seccion,
+            args=("5 · Reportes",),
+        )
 
 # ───────────────────────────── 5 · Reportes ─────────────────────────────
 elif vista == "5 · Reportes":
@@ -1754,6 +1754,17 @@ elif vista == "5 · Reportes":
             use_container_width=True,
         )
 
+    st.write("")
+    _, col_nav_6 = st.columns([3.2, 1.8])
+    col_nav_6.button(
+        "Continuar a 6 · Método Alfa →",
+        type="primary",
+        use_container_width=True,
+        key="nav_5_to_6",
+        on_click=ir_a_seccion,
+        args=("6 · Método Alfa",),
+    )
+
 # ───────────────────────────── 6 · Método Alfa ─────────────────────────────
 elif vista == "6 · Método Alfa":
     seccion("Método Alfa · Ordenación", SVG_ALFA)
@@ -1816,6 +1827,17 @@ elif vista == "6 · Método Alfa":
         st.dataframe(pd.DataFrame(filas_p).sort_values("Ordenaciones", ascending=False),
                      hide_index=True, use_container_width=True)
 
+    st.write("")
+    _, col_nav_7 = st.columns([3.2, 1.8])
+    col_nav_7.button(
+        "Continuar a 7 · Fuentes →",
+        type="primary",
+        use_container_width=True,
+        key="nav_6_to_7",
+        on_click=ir_a_seccion,
+        args=("7 · Fuentes",),
+    )
+
 # ───────────────────────────── 7 · Fuentes ─────────────────────────────
 elif vista == "7 · Fuentes":
     seccion("Fuentes y recursos utilizados")
@@ -1861,6 +1883,17 @@ elif vista == "7 · Fuentes":
         "automática de separadores, codificación y metadatos (nombre, tamaño y origen), configurar el inicio de "
         "sesión sin base precargada, reestructurar las secciones de la interfaz (separando la introducción, "
         "centralizando los reportes de ejecución y depurando vistas) y refinar el control de visualización de datos."
+    )
+
+    st.write("")
+    _, col_nav_inicio = st.columns([3.2, 1.8])
+    col_nav_inicio.button(
+        "Volver a 1 · Introducción del proyecto",
+        type="secondary",
+        use_container_width=True,
+        key="nav_7_to_1",
+        on_click=ir_a_seccion,
+        args=("1 · Introducción del proyecto",),
     )
 
 st.markdown(
